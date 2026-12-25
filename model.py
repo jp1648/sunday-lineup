@@ -122,8 +122,28 @@ def best(rank, pos):
     return selected
 
 
+def refresh_backfields(saved, latest):
+    """Use one projection vintage per RB room. Never transfer an omitted back twice."""
+    def rooms(lines):
+        result = {}
+        for i, row in lines.items():
+            if i in P and P[i][0] == "RB" and P[i][1] and row.get("rush_att", 0) > 0:
+                result.setdefault(P[i][1], set()).add(i)
+        return result
+
+    old, new = rooms(saved), rooms(latest)
+    changed = {team for team in new if new[team] != old.get(team, set())}
+    updated = dict(saved)
+    for i, (pos, team, *_) in P.items():
+        if pos == "RB" and team in new:
+            updated.pop(i, None)
+            if i in latest:
+                updated[i] = dict(latest[i])
+    return updated, changed
+
+
 class Week:
-    def __init__(self, y, w, teams, rules, live=False, weight=None):
+    def __init__(self, y, w, teams, rules, live=False, weight=None, *, latest=None):
         if {k: v for k, v in rules.items() if v} != ppr_rules():
             raise ValueError("Model requires configured full-PPR scoring")
         self.info = []
@@ -141,6 +161,11 @@ class Week:
         self.active = []
         schedule = market(y, w)
         proj = read(f"{y}-{w}-projections")[0]
+        saved = proj
+        self.changed_rooms = set()
+        if live and latest and (y, w) == (C["season"], C["week"]):
+            proj, self.changed_rooms = refresh_backfields(saved, latest)
+        self.projections = proj
         weight = C["market_weight"] if weight is None else weight
         for t in teams:
             start = len(self.ids)
@@ -201,7 +226,7 @@ class Week:
                 )
                 self.means.append(m)
                 self.active.append(
-                    i in proj
+                    (i in proj or i in saved)
                     and (not live or team in schedule)
                     and i not in (t.get("reserve") or [])
                 )

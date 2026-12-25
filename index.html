@@ -46,7 +46,7 @@
 #board select{padding:7px;font-size:12px}#tabs button{font-size:13px;padding:9px 10px}
 }
 </style>
-<nav id="tabs"><button aria-pressed="true" id="tableTab" onclick="showLab(false)">Player projections</button><button id="labTab" aria-pressed="false" onclick="showLab(true)">Lineup &amp; injuries</button><button id="trackTab" aria-pressed="false" onclick="openTrack()">Accuracy</button></nav>
+<nav id="tabs"><button aria-pressed="true" id="tableTab" onclick="showLab(false)">Player projections</button><button id="labTab" aria-pressed="false" onclick="showLab(true)">Lineup &amp; injuries</button><button id="waiverTab" aria-pressed="false" onclick="openWaivers()">Waivers</button><button id="trackTab" aria-pressed="false" onclick="openTrack()">Accuracy</button></nav>
 <style>
 #tabs{flex-wrap:wrap}
 #accuracy{background:white;border-radius:16px;padding:clamp(12px,2vw,23px)}
@@ -56,23 +56,57 @@
 #accStats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0}
 #accStats div{background:#edf4ee;border-radius:10px;padding:10px;color:#285448;font-size:12px}
 #accStats strong{font-size:22px;display:block}
-.logRow{display:grid;grid-template-columns:2.4fr repeat(4,1fr) 1.3fr;align-items:center;text-align:right;border-bottom:1px solid #dfe8e1;padding:12px 0;gap:5px;font-variant-numeric:tabular-nums}
-.logRow>:first-child{text-align:left}
-.logRow span{display:block;font-size:12px;color:#577067;font-weight:400}
-.logRow .winner{color:#11634a;background:#dcf5dd;padding:4px;border-radius:5px}
-.logRow .actual{font-weight:750}
-@media(max-width:700px){
- #tabs button{font-size:12px;padding:8px 5px}
- .logRow{grid-template-columns:repeat(4,1fr);font-size:13px;gap:7px;text-align:left}
- .logRow>:first-child,.logRow>:last-child{grid-column:1/-1}
- .logRow>:last-child{font-size:12px}
+#board .historyRow>td{background:#f2f7f2;padding:0 13px;text-align:left;white-space:normal}
+.resultCard{display:grid;align-items:center;grid-template-columns:1fr 1.7fr;gap:12px;width:100%;text-align:left;white-space:normal;padding:13px 0;border:0;border-bottom:1px solid #d7e2dc;background:transparent;color:#173b31;border-radius:0;font-weight:400}
+.resultCard small{display:block;font-size:12px;color:#547066;text-transform:none;letter-spacing:0;margin-top:3px}
+.resultStrip{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;text-align:center;align-items:end;font-variant-numeric:tabular-nums}
+.resultStrip span{display:block;color:#49665b;font-size:12px;line-height:1.2}
+.resultStrip strong{display:block;font-size:18px;margin-top:4px}
+.resultStrip>div:nth-child(2){color:#006748}
+.modelHistory{padding:10px 0;font-size:13px}
+.modelHistory>div{display:grid;grid-template-columns:1fr 1.7fr;align-items:center;padding:8px 0;border-bottom:1px solid #d7e2dc}
+.modelHistory strong{font-size:15px}
+@media(max-width:760px){
+ .resultCard,.modelHistory>div{grid-template-columns:1fr;gap:9px}
+ .resultStrip span{font-size:11px}
  #accStats div{font-size:11px;padding:8px 5px}
 }
 </style>
+<style>
+#waivers{background:white;padding:clamp(14px,3vw,28px);border-radius:18px}
+#waivers h1{font-size:26px}#waivers h3{margin:14px 0 6px}
+#waivers p{font-size:13px;line-height:1.5;color:#49645c;margin:8px 0 14px}
+#waivers label{display:grid;gap:5px;min-width:0;font-size:12px;font-weight:600}
+#waivers input,#waivers select{background:white;border:1px solid #cbdad2;border-radius:9px;padding:11px;font-size:16px;width:100%;min-width:0}
+#wForm[hidden]{display:none}#wForm{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin:15px 0}
+#wForm .full{grid-column:1/-1}#wSubmit{background:#145b45;color:white;width:100%;padding:13px}#wSubmit:disabled{opacity:.55}
+#wResult{background:#f1f6ee;padding:16px;border-radius:14px;margin:16px 0}
+.wStats{display:grid;grid-template-columns:1.15fr 1fr 1fr;text-align:right;align-items:center;gap:6px;border-bottom:1px solid #dce6da;padding:9px 0;font-size:14px;overflow-wrap:anywhere}
+.wStats>:first-child{text-align:left}
+#wSaved button{display:flex;flex-wrap:wrap;text-align:left;justify-content:space-between;gap:6px;border:0;border-bottom:1px solid #dde7dd;border-radius:0;width:100%;padding:12px 0;white-space:normal;background:transparent}
+#wSaved button span{font-weight:400;color:#476259}
+@media(max-width:600px){#wForm{grid-template-columns:1fr}.wStats{font-size:12px}#tabs button{font-size:12px;padding:9px 5px}}
+</style>
+<section id="waivers" hidden>
+<div class="row"><h1>Waiver comparisons</h1><button id="wRefresh" onclick="openWaivers()">Refresh</button></div>
+<p>Compare an unrostered player with one of your current Sleeper starters. Each run uses the same matchup and default settings for both players. No claim, drop or lineup change is sent to Sleeper.</p>
+<div id="wMessage" role="status"></div>
+<form id="wForm" hidden>
+<label>Starter to compare<select id="wSlot" onchange="waiverList()"></select></label>
+<label>Simulation model<select id="wEngine"><option value="benchmark">Current</option><option value="independent">Independent</option><option value="events">Game events</option><option value="enhanced">Enhanced</option></select></label>
+<label class="full">Find a player or team<input type="search" id="wSearch" placeholder="Search by name, team or position" oninput="waiverList()"></label>
+<label class="full"><span id="wCount">Unrostered players</span><select id="wPick" onchange="waiverInfo()"></select></label>
+<div class="full" id="wMatch"></div>
+<button id="wSubmit" class="full">Simulate &amp; save</button>
+</form>
+<p>Only eligible positions with weekly model data and games still ahead are listed. Confirm waiver timing and claim eligibility in Sleeper.</p>
+<div id="wResult" tabindex="-1" hidden></div>
+<h3>Saved this week</h3><div id="wSaved"></div>
+</section>
 <section id="accuracy" hidden>
 <div class="row"><h1>Forecast accuracy</h1><button onclick="openTrack()">Refresh</button></div>
 <div class="tools"><select id="accWeek" aria-label="Tracking week" onchange="renderTrack()"></select>
-<select id="accSide" aria-label="Players tracked" onchange="renderTrack()"><option value="mine">My roster</option><option value="starts">My starters</option><option value="opp">Opponent</option><option value="all">Both teams</option></select></div>
+<select id="accModel" aria-label="Forecast model" onchange="renderTrack()"></select><select id="accSide" aria-label="Players tracked" onchange="renderTrack()"><option value="mine">My roster</option><option value="starts">My starters</option><option value="opp">Opponent</option><option value="all">Both teams</option></select></div>
 <div id="accBody" aria-live="polite"></div>
 </section><div id="scenarioView">
 <style>
@@ -105,7 +139,19 @@
 #board .scoreRow>td,#board .scoreHead>th{width:9%;padding:10px 3px;text-align:center}
 #board .scoreRow>td:first-child,#board .scoreHead>th:first-child{width:28%;text-align:left;padding-left:14px}
 #board .scoreRow>td:last-child,#board .scoreHead>th:last-child{padding-right:8px}
-#board .mobileProp{display:none}
+#board .mobileProp,#board .typicalOnly{display:none}
+#board.withTypical .scoreHead>.typicalOnly{display:table-cell}
+#board.withTypical .scoreRow>td:not(:first-child),#board.withTypical .scoreHead>th:not(:first-child){width:8%}
+#medianIntro{margin:8px 0;color:#254e40;font-size:13px}#medianIntro summary{cursor:pointer}#board .medianLine{display:block;color:#246649;font-size:0.9em;margin-top:4px;font-weight:600}
+#v2Intro summary{cursor:pointer}#v2Intro,#typicalIntro{margin-top:8px;color:#254e40;font-size:13px}
+#typicalIntro summary,.componentReview summary{cursor:pointer;letter-spacing:0;text-transform:none}
+#typicalReport:empty{display:none}
+.componentReview{padding:10px 0;color:#254e40;font-size:13px}
+.componentStats{max-width:520px;margin:8px 0 12px;font-size:13px}
+.componentStats [role=row]{display:grid;grid-template-columns:1.55fr 1fr 1fr 1fr;gap:4px;text-align:right;border-bottom:1px solid #d8e3da;padding:5px 0}
+.componentStats [role=row]>:first-child{text-align:left}
+.componentStats [role=columnheader]{font-size:12px;color:#41584d}
+.componentStats.forecastOnly [role=row]{grid-template-columns:1.5fr 1fr}
 #board .scoreRow .person{white-space:normal}
 #board .indInfo{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #cbd9d1}
 #board .person em{display:inline-block}#board .person .keyTag{font-size:11px;color:#276554}
@@ -114,6 +160,9 @@
  #board .scoreRow>td,#board .scoreHead>th{width:16%;font-size:12px;padding:9px 1px;white-space:normal}
  #board .scoreHead>th{font-size:10px;line-height:1.15}
  #board .scoreRow>td:first-child,#board .scoreHead>th:first-child{width:36%;padding-left:6px}
+ #board.withTypical .scoreRow>td:not(:first-child),#board.withTypical .scoreHead>th:not(:first-child){width:16%}
+ #board.withTypical .scoreHead>.typicalOnly{display:none}
+ #board.withTypical .mobileProp.typicalOnly{display:block}
  #board .mobileProp{display:block;color:#246649;font-size:10px;margin-top:4px}
  #board .scoreRow>.wide,#board .scoreHead>.wide{display:none}
  #board .person .keyTag{font-size:10px}#board .person{font-size:12px}
@@ -128,9 +177,16 @@
 <div class="row"><div><small id="period">Week 16 · Full PPR</small><h1>Player projections</h1></div>
 <div class="tools"><select id="side" aria-label="Roster" onchange="renderTable()"><option value="mine">My roster</option><option value="opp">Opponent</option><option value="both">Both teams</option></select><select aria-label="Score range" id="interval" onchange="renderTable()"><option value="2">80% range</option><option value="1">90% range</option><option value="0">Simulated min / max</option></select>
 <select id="sort" aria-label="Order players" onchange="renderTable()"><option value="roster">By lineup</option><option value="mean">Highest projection</option><option value="ten">Best chance of 10+</option><option value="low">Highest low</option><option value="high">Highest high</option></select></div></div>
-<label class="cut">Bust threshold · PPR<input aria-label="Bust threshold" id="bust" type="number" min="0" max="100" value="8" step="0.5"></label><p id="modeDescription"></p><p><b>Optimized</b> adjusts Current using pregame sportsbook lines and a weight fitted on earlier seasons. A dash means no eligible pregame estimate. This comparison does not change your lineup simulation.</p><p id="legend"></p><p><b>10+ PPR</b> is the chance of scoring at least 10. Tap a player for bust risk, higher targets, recent workload and historical accuracy.</p><p id="notice"></p>
+<label class="cut">Bust threshold · PPR<input aria-label="Bust threshold" id="bust" type="number" min="0" max="100" value="8" step="0.5"></label><p id="modeDescription"></p>
+<details id="medianIntro" hidden><summary>Adjusted Sleeper · median PPR</summary>
+<p id="medianOffsets"></p><p id="medianScores"></p></details>
+<details id="v2Intro" hidden><summary>Typical V2 · experimental</summary>
+<p>The green V2 number below Forecast is a separate median PPR estimate. Expand a player for the 20th and 80th percentiles. V2 adjusts Sleeper for workload, recent misses, matchup and weekly context. It assumes the player plays and ignores custom scenarios. Available for RB, WR and TE with weekly context and at least 4 projected PPR. It does not affect lineup choices or win odds.</p></details>
+<details id="typicalIntro" hidden><summary>Typical · median PPR</summary>
+<p>For RB, WR and TE projected at 4+ PPR, Typical assumes the player plays and ignores custom scenarios. It weights individual stats by position and adjusts for past errors to estimate a middle outcome. The highlighted Forecast is the simulation mean and drives lineup odds. Open a player to see the projected stats.</p>
+<p id="typicalReport"></p></details><p><b>Optimized</b> adjusts Current using pregame sportsbook lines and a weight fitted on earlier seasons. A dash means no eligible pregame estimate. This comparison does not change your lineup simulation.</p><p>After kickoff, tap a player to compare saved projections. Prediction error is pregame minus actual. Positive means too high, negative means too low.</p><p id="legend"></p><p><b>10+ PPR</b> is the chance of scoring at least 10. Tap a player for bust risk, higher targets, recent workload and historical accuracy.</p><p id="notice"></p>
 </div>
-<table aria-label="Full PPR player projections"><thead><tr class="scoreHead"><th>Player</th><th>Sleeper</th><th>Current<span class="mobileProp">Optim.</span></th><th class="wide">Optimized</th><th>Indep.</th><th class="expected">Forecast</th><th class="wide" id="low">Low</th><th class="wide" id="high">High</th><th class="wide">10+ PPR</th></tr></thead><tbody id="allRows"></tbody></table>
+<table aria-label="Full PPR player projections"><thead><tr class="scoreHead"><th>Player</th><th>Sleeper<span id="medianLabel" hidden>Adjusted</span></th><th>Current<span class="mobileProp">Optim.</span></th><th class="wide">Optimized</th><th>Indep.<span class="mobileProp typicalOnly">Typical</span></th><th class="wide typicalOnly">Typical</th><th class="expected">Forecast<span id="v2Label" hidden>V2</span></th><th class="wide" id="low">Low</th><th class="wide" id="high">High</th><th class="wide">10+ PPR</th></tr></thead><tbody id="allRows"></tbody></table>
 </section>
 <div id="workshop" hidden><div class="hero"><div><div class="label" id="context">FULL PPR</div><h1 id="headline">Comparing your lineup…</h1><p id="reason"></p></div><div><div class="row"><div><div class="label">Your lineup</div><strong id="total">—</strong></div><div><div class="label">Opponent</div><strong id="opp">—</strong></div><div><div class="label">Win chance</div><strong class="lime" id="win">—</strong></div></div><div class="track"><div id="fill" class="fill"></div></div><p id="diff" style="font-size:13px"></p></div></div>
 <nav id="presets"><small>Quick scenarios</small></nav>
@@ -221,17 +277,86 @@ function compare(){
  return '<div class="box"><select aria-label="Compare player '+(j+1)+'" onchange="pair['+j+']=this.value;compare()">'+ids.map(k=>opt(k,p[k].name).replace('<option','<option '+(i==k?'selected':''))).join('')+'</select><div class="bars">'+g.map(o=>'<div class="bar">'+f(o[1])+'<i style="height:'+Math.max(0,75*o[1]/max)+'px"></i>W'+o[0]+'</div>').join('')+'</div>'+line('Recent PPR',avg(1))+line('Targets / carries',avg(2)+' / '+avg(3))+line('Snap share',g.length?Math.round(avgRaw(g,4)*100)+'%':'—')+line('Defense vs '+x.pos,d.rank?'#'+d.rank+' / 32':'—')+line('Allowed · last 5',d.last!=null?f(d.last):'—')+probabilities(r.forecasts[i])+(r.engine==='independent'?line('Local model',f(a.model))+line('Replacement effect',sg(a.shift)):r.engine==='events'?'':line('Sleeper stats',f(x.base))+line('Usage estimate',x.pred==null?'—':f(x.pred))+line('After blend & matchup',f(a.model))+line('Teammate effect',sg(a.shift)))+line('Simulated PPR',f(a.mean))+'</div>'}).join('')
 }
 function avgRaw(g,k){return g.reduce((t,o)=>t+o[k],0)/g.length}
-let cards=[]
+let cards=[], archiveState='Loading saved forecasts…',pendingCards
+const modelNames={current:'Current',sleeper:'Sleeper',independent:'Independent',events:'Game events',enhanced:'Enhanced',optimized:'Optimized'}
+const fmtScore=n=>n==null?'—':n.toFixed(2)
+function v2Detail(x){
+ if(!x?.v2Range)return ''
+ const [lo,mid,hi]=x.v2Range
+ return '<p><b>Typical V2 · experimental · '+mid.toFixed(2)+' median PPR</b><br>20th percentile '+lo.toFixed(2)+' · 80th percentile '+hi.toFixed(2)+(x.v2Covered==null?'':x.v2Covered?' · Inside range':' · Outside range')+'</p>'
+}
+function setupTypical(){
+ if(m.v2){
+  modelNames.v2='Typical V2'
+  $('v2Intro').hidden=$('v2Label').hidden=false
+  $('v2Label').className='medianLine'
+ }
+ if(m.sleeperMedian?.passed){
+  const {offsets,report:t}=m.sleeperMedian
+  modelNames.sleeperMedian='Adjusted Sleeper'
+  $('medianIntro').hidden=$('medianLabel').hidden=false
+  $('medianLabel').className='medianLine'
+  $('medianOffsets').textContent='The green value under Sleeper adjusts for past scoring errors by position. '+['RB','WR','TE'].map(k=>k+' '+sgnOffset(offsets[k])).join(' · ')+'. Applies to players projected for 4+ PPR who play. It stays fixed during lineup experiments.'
+  $('medianScores').textContent=t.year+' replay · '+t.n.toLocaleString('en-US')+' player-games · Average absolute error in PPR · Adjusted Sleeper '+t.mae.toFixed(3)+' · Typical '+t.typical.toFixed(3)+' · Sleeper '+t.sleeper.toFixed(3)+'. Lower is better.'
+ }
+ function sgnOffset(n){return (n>=0?'+':'')+n.toFixed(2)}
+ if(!m.typical)return
+ modelNames.typical='Typical'
+ $('board').classList.add('withTypical')
+ $('typicalIntro').hidden=false
+ const t=m.typicalReport
+ if(t?.n)$('typicalReport').textContent=t.year+' holdout · '+t.n.toLocaleString('en-US')+' player-games · Average absolute error in PPR · '+[['Typical',t.mae],['Current',t.current],['Sleeper',t.sleeper],['Optimized',t.optimized]].filter(([,v])=>v!=null).map(([label,v])=>label+' '+fmtScore(v)).join(' · ')+'. Lower is better.'
+}
+function componentStats(row,archive=false){
+ if(!m.typical||!row?.components||(archive&&!row.saved))return ''
+ const labels={rec_tgt:'Targets',rec:'Catches',rec_yd:'Receiving yards',rec_td:'Receiving TDs',rush_yd:'Rushing yards',rush_td:'Rushing TDs'}
+ const actual=archive&&row.final?row.actualComponents:null
+ const entries=Object.entries(labels).filter(([key])=>row.components[key]!=null)
+ if(!entries.length)return ''
+ const headers=actual?['Stat','Pregame','Actual','Error']:['Stat','Projected']
+ const body=entries.map(([key,label])=>{
+  const pre=row.components[key],value=actual?.[key]
+  const diff=value==null?null:Math.round((pre-value)*100)/100
+  const result=actual?'<span role="cell">'+(value??'—')+'</span><span role="cell">'+(diff>0?'+':'')+fmtScore(diff)+'</span>':''
+  return '<div role="row"><span role="rowheader">'+label+'</span><span role="cell">'+fmtScore(pre)+'</span>'+result+'</div>'
+ }).join('')
+ const span=row.targetRange?'<p>Middle 80% of simulated targets · '+row.targetRange.join('–')+' given the projected team volume</p>':''
+ return span+'<div class="componentStats'+(actual?'':' forecastOnly')+'" role="table" aria-label="Typical model stat projections"><div role="row">'+headers.map(label=>'<b role="columnheader">'+label+'</b>').join('')+'</div>'+body+'</div>'
+}
+function resultStrip(row,key,actual){
+ const pre=row?.saved?row[key]:null
+ const diff=pre!=null&&actual!=null?Math.round((pre-actual)*100)/100:null
+ const sign=diff>0?'+':''
+ const metric=(k,v)=>'<div><span>'+k+'</span><strong>'+v+'</strong></div>'
+ return '<div class="resultStrip">'+metric('Pregame projection',fmtScore(pre))+metric('Actual PPR',fmtScore(actual))+metric('Prediction error',sign+fmtScore(diff))+'</div>'
+}
+function historyNote(row,key){
+ if(!row)return archiveState||'No pregame snapshot'
+ if(!row.saved)return 'No pregame snapshot'
+ if(row[key]==null)return 'No saved '+modelNames[key]+' forecast'
+ return (row.locked?'Locked · ':'Saved · ')+stamp(row.saved)
+}
+function readCards(){
+ if(!pendingCards)pendingCards=fetch('/accuracy',{cache:'no-store'}).then(async response=>{
+  if(!response.ok)throw Error('Forecast history unavailable')
+  cards=await response.json()
+  archiveState=''
+ }).catch(()=>{archiveState='Forecast history unavailable';cards=[]}).finally(()=>{
+  pendingCards=null
+  if(r)renderTable()
+ })
+ return pendingCards
+}
 const stamp=x=>new Date(x).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' ET'
 async function openTrack(){
+ hideWaivers()
  $('accuracy').hidden=false;$('scenarioView').hidden=true
  for(const id of ['tableTab','labTab','trackTab'])$(id).setAttribute('aria-pressed',id==='trackTab')
  const body=$('accBody'),select=$('accWeek'),old=select.value
  body.textContent='Loading saved forecasts…'
  try{
-  const response=await fetch('/accuracy'),data=await response.json()
-  if(!response.ok)throw Error(data.error)
-  cards=data
+  await readCards()
+  if(archiveState)throw Error(archiveState)
   select.innerHTML=cards.map(c=>opt(c.year+'-'+c.week,c.year+' · Week '+c.week)).join('')+opt('all','All tracked weeks')
   if(old&&[...select.options].some(o=>o.value===old))select.value=old
   renderTrack()
@@ -249,16 +374,22 @@ function renderTrack(){
  const mae=scored.length?scored.reduce((a,x)=>a+x.errors[k],0)/scored.length:null
  return '<div>'+label+'<strong>'+fmt(mae)+'</strong>'+scored.filter(x=>x.best.includes(k)).length+' closest</div>'
  }).join('')
- const enhancedRows=rows.filter(x=>x.enhancedError!=null)
+ const key=$('accModel').value
+ const matches=rows.filter(x=>x.saved&&x[key]!=null&&x.actual!=null)
+ const avg=matches.length?matches.reduce((sum,x)=>sum+Math.abs(x[key]-x.actual),0)/matches.length:null
+ const bands=matches.filter(x=>x.v2Covered!=null)
+ const coverage=key==='v2'&&bands.length?' · Inside 20th–80th range '+bands.filter(x=>x.v2Covered).length+'/'+bands.length+' ('+pct(bands.filter(x=>x.v2Covered).length/bands.length)+', target 60%)':''
  const games=rows.map(x=>{
- const saved=x.saved?(x.locked?'Locked ':'Saved ')+stamp(x.saved):'No pregame snapshot'
- const status=x.best?x.best.map(k=>models[k]).join(' / '):!x.saved?'Missed kickoff':x.sleeper==null?'No Sleeper line':x.final?'No confirmed stats':x.locked?'Awaiting final':'Pregame'
- const cell=(k,label)=>'<div class="'+(x.best?.includes(k)?'winner':k==='actual'?'actual':'')+'"><span>'+label+'</span>'+fmt(x[k])+'</div>'
- return '<div class="logRow"><b>'+esc(x.name)+' · '+esc(x.team)+'<span>W'+x.week+' · '+(x.starter?'Starter':'Bench')+' · '+stamp(x.kick)+'</span><span>'+saved+'</span>'+(x.optimized!=null?'<span>Optimized '+fmt(x.optimized)+' · Error '+fmt(x.optimizedError)+'</span>':'')+(x.enhanced!=null?'<span>Enhanced '+fmt(x.enhanced)+' · Error '+fmt(x.enhancedError)+'</span>':'')+'</b>'+cell('sleeper','Sleeper')+cell('current','Current')+cell('independent','Indep.')+cell('actual','Actual')+'<div><span>'+(x.best?'Closest':'Status')+'</span>'+esc(status)+'</div></div>'
+  const status=x.actual!=null?'Final':x.final?'Participation unconfirmed':x.locked?'Awaiting final':'Pregame'
+  const components=key==='typical'?componentStats(x,true):''
+  const review=components?'<details class="componentReview"><summary>'+esc(x.name)+' · stat breakdown</summary>'+components+'</details>':''
+  return '<div class="resultCard"><div><b>'+esc(x.name)+' · '+esc(x.team)+'</b><small>Week '+x.week+' · '+(x.starter?'Starter':'Bench')+' · '+status+'</small><small>'+historyNote(x,key)+'</small></div>'+resultStrip(x,key,x.actual)+'</div>'+review+(key==='v2'?v2Detail(x):'')
  }).join('')
- target.innerHTML='<p class="note">Last check '+stamp(list[0].checked)+' · '+rows.filter(x=>x.saved).length+' saved · '+scored.length+' scored</p><b>Average absolute error · PPR</b><div id="accStats">'+stats+'</div>'+(enhancedRows.length?'<p>Enhanced · '+fmt(enhancedRows.reduce((a,x)=>a+x.enhancedError,0)/enhancedRows.length)+' PPR mean absolute error across '+enhancedRows.length+' saved cases. Closest counts cover the original three models.</p>':'')+'<p class="note">Lower is better. Only final games with confirmed participation and all three forecasts count. Ties credit each closest model. Calculations use unrounded forecasts.</p><p class="note">The latest default forecast before kickoff locks automatically. Custom scenarios and live points never change it. Final scores can update with stat corrections.</p>'+games
+ target.innerHTML='<p class="note">Last check '+stamp(list[0].checked)+' · '+modelNames[key]+' · '+matches.length+' scored · Mean absolute error '+fmt(avg)+' PPR'+coverage+'</p><p class="note">Prediction error = pregame minus actual. Positive means too high. Negative means too low. Only saved forecasts and confirmed final scores count. A dash means unavailable.</p>'+games+
+ '<details><summary>Compare original three models · '+scored.length+' shared results</summary><div id="accStats">'+stats+'</div><p>Mean absolute error in PPR. Ties credit each closest model. Calculations use unrounded scores.</p></details>'
 }
 function showLab(active){
+ hideWaivers()
  $('accuracy').hidden=true;$('scenarioView').hidden=false;$('trackTab').setAttribute('aria-pressed',false)
  $('board').hidden=active;$('workshop').hidden=!active
  $('tableTab').setAttribute('aria-pressed',!active);$('labTab').setAttribute('aria-pressed',active)
@@ -273,8 +404,11 @@ function math(i,x){
  const d=p[i],n=v=>v.toFixed(2),signed=v=>(v>0.005?'+':'')+n(Math.abs(v)<.005?0:v)
  const line=(k,v)=>'<div class="line"><span>'+k+'</span><b>'+v+'</b></div>'
  const ref=x.reference
- const tip=ref?.range?'<p><b>Adjusted 80% range · '+f(ref.range[0])+' to '+f(ref.range[1])+' PPR</b> · The historical range covered 80.9% of active scores after adjustment, up from 77.4%. The table shows the simulation range.</p>':ref?.typical!=null?'<p><b>Typical score · '+f(ref.typical)+' PPR</b> · '+(r.engine==='events'?'Uses 75% Game events and 25% weekly Sleeper, then adjusts for position.':'Adjusted for typical misses at this position.')+' This reduced average absolute error in active-player replays but increased some large misses. The simulation mean still drives lineup decisions.</p>':''
- const extra=tip+modelDetail(i,x,line)
+ const tip=ref?.range?'<p><b>Adjusted 80% range · '+f(ref.range[0])+' to '+f(ref.range[1])+' PPR</b> · The historical range covered 80.9% of active scores after adjustment, up from 77.4%. The table shows the simulation range.</p>':ref?.typical!=null?'<p><b>Position-adjusted score · '+f(ref.typical)+' PPR</b> · '+(r.engine==='events'?'Uses 75% Game events and 25% weekly Sleeper, then adjusts for position.':'Adjusted for typical misses at this position.')+' This reduced average absolute error in active-player replays but increased some large misses. The simulation mean still drives lineup decisions.</p>':''
+ const components=componentStats(x)
+ const breakdownCard=components?'<h3>Typical'+(x.typical==null?'':' · '+fmtScore(x.typical)+' median PPR')+'</h3><p>Expected stats before the median adjustment. Fractional touchdowns are averages.</p>'+components:''
+ const median=x.sleeperMedian==null?'':'<p><b>Adjusted Sleeper · '+fmtScore(x.sleeperMedian)+' PPR</b> · '+fmtScore(d.sleeper)+' Sleeper '+(x.sleeperMedian<d.sleeper?'−':'+')+' '+fmtScore(Math.abs(x.sleeperMedian-d.sleeper))+' historical '+esc(d.pos)+' adjustment.</p>'
+ const extra=v2Detail(x)+median+breakdownCard+tip+modelDetail(i,x,line)
  if(r.engine==='enhanced'){
   const c=d.context,a=x.context
   if(!c||!a)return '<p>Missing context · using Current</p>'+extra+probabilities(x)
@@ -285,11 +419,11 @@ function math(i,x){
   '<p>Line continuity '+pc('coverage_line_continuity')+' · Opponent QB hits per dropback '+pc('coverage_opponent_hit_rate')+'</p>'+
   '<p>Previous practice report · '+(v.injury_previous_dnp?'Did not practice':v.injury_previous_limited?'Limited':'No DNP or limited flag available')+' · Same-week report '+(v.injury_current_known?'available':'unverified or missing')+'</p>'+
   '<p>Pass rate '+pc('script_pass_rate')+' · Trailing '+pc('script_trailing_pass_rate')+' · Script multiplier SD '+pct(a.scriptSd)+'</p>'+
-  '<p>Implied team points '+num('market_team_total')+' · '+(v.market_delta==null?'No verified sportsbook props':v.market_books+' sportsbook(s) · '+signed(v.market_delta)+' PPR from props')+'</p>'+
+  '<p>Implied team points '+num('market_team_total')+' · '+(d.splitChanged?'Earlier market contribution withheld after RB change':v.market_delta==null?'No verified sportsbook props':v.market_books+' sportsbook(s) · '+signed(v.market_delta)+' PPR from props')+'</p>'+
   (x.optimized!=null?'<p>Optimized · '+n(x.optimized)+' PPR. The fitted weight applies to the capped difference in yards and receptions, scaled by availability and workload. Enhanced uses 25% plus its other adjustments.</p>':'')+
-  (c.local!=null?'<p>Local NFL average · '+n(c.local)+' PPR across '+c.gamesUsed+' weighted games'+(c.localMarket!=null?' · Replacing covered stats with lines gives '+n(c.localMarket)+' PPR':'')+'. These estimates assume the player appears and exclude Sleeper projections.</p>':'')+
+  (c.local!=null?'<p>Local NFL average · '+n(c.local)+' PPR across '+c.gamesUsed+' weighted games'+(!d.splitChanged&&c.localMarket!=null?' · Replacing covered stats with lines gives '+n(c.localMarket)+' PPR':'')+'. These estimates assume the player appears and exclude Sleeper projections.</p>':'')+
   '</div><div><h3>Pregame changes · PPR</h3>'+
-  Object.entries(groups).map(([k,label])=>line(label,signed(c.terms[k]))).join('')+line('Capped total',signed(a.shift))+line('Optional Sleeper Picks',signed(a.liveMarket))+line('Workload already in Current',signed(a.transfer))+'<p>Availability, early exits and live scoring can change the final impact.</p></div></article>'+probabilities(x)+extra
+  Object.entries(groups).map(([k,label])=>line(label,signed(d.splitChanged&&k==='market'?0:c.terms[k]))).join('')+line('Capped total',signed(a.shift))+line('Optional Sleeper Picks',signed(a.liveMarket))+line('Workload already in Current',signed(a.transfer))+'<p>Availability, early exits and live scoring can change the final impact.</p></div></article>'+probabilities(x)+extra
  }
  if(s.live&&r.pulse.live[i]||r.engine==='independent')return extra+probabilities(x)+'<p>Selected outcome · '+f(x.mean)+' PPR · 10th to 90th percentile '+f(x.bounds[2])+' to '+f(x.bounds[4])+'.</p>'
  if(r.engine==='events')return extra+breakdown(i,x,line)
@@ -309,15 +443,31 @@ function renderTable(){
  $('legend').textContent=k?'Low and high cover the middle '+(k==2?'80%':'90%')+' of simulated scores. Results can fall outside that range.':'Min and max are the most extreme results in ' + r.n.toLocaleString('en-US') + ' simulations. They are not guaranteed limits.'
  $('low').textContent=k?'Low':'Min';$('high').textContent=k?'High':'Max'
  $('notice').textContent=Object.keys(s.status).length||Object.keys(s.wind).length||Object.keys(s.props).length||Object.keys(m.defaults).some(t=>s[t]!=m.defaults[t])||s.lineup.join()!=m.star.join()?'Custom scenario active. Reset all to restore your original roster and assumptions.':''
- const data=r.forecasts,side=$('side').value
+ const data=r.forecasts,side=$('side').value,columns=m.typical?10:9
+ const saved=cards.find(c=>c.year===m.season&&c.week===m.week)?.rows||[]
+ const keyModel=r.engine==='benchmark'?'current':r.engine
  function row(i){
  const x=data[i],d=p[i],open=i===expanded,opp=esc(d.match.split(' · ')[0])
+ const adjusted=x.sleeperMedian==null?'':'<span class="medianLine" aria-label="Adjusted Sleeper">'+f(x.sleeperMedian)+'</span>'
  const optScore=x.optimized==null?'—':f(x.optimized)
- const local=x.independent,g=r.pulse.live[i],tags=[d.tag,local.lift>0?'Role +'+f(local.lift):'',local.linemen.length?'OL injury':'',g?f(g.points)+' PPR earned':''].filter(Boolean)
- const when=esc(d.match.split(' · ')[1]||'Bye')
- return '<tr class="scoreRow"><td><button type="button" id="row'+i+'" class="person" aria-expanded="'+open+'" onclick="toggleRow(this.id.slice(3))"><b aria-hidden="true">'+(open?'−':'+')+'</b><span><strong>'+name(i)+'</strong>'+esc(d.pos+' · '+d.team)+' '+opp+'<span class="keyTag">'+(g?esc(g.clock):when)+'</span><em>'+esc(tags.join(' · '))+'</em></span></button></td><td>'+(d.sleeper==null?'—':f(d.sleeper))+'</td><td>'+f(x.benchmark)+'<span class="mobileProp">'+optScore+'</span></td><td class="wide">'+optScore+'</td><td>'+f(local.ppr)+'</td><td class="expected">'+f(x.mean)+'</td><td class="wide">'+f(x.bounds[k])+'</td><td class="wide">'+f(x.bounds[6-k])+'</td><td class="wide">'+pct(x.ten)+'</td></tr>'+(open?'<tr class="calc"><td colspan="9">'+math(i,x)+'</td></tr>':'')
+ const typical=x.typical==null?'':f(x.typical)
+ const mobileTypical=m.typical?'<span class="mobileProp" aria-label="Typical median PPR">'+typical+'</span>':''
+ const desktopTypical=m.typical?'<td class="wide">'+typical+'</td>':''
+ const local=x.independent,g=r.pulse.live[i],tags=[d.tag,d.splitChanged&&r.engine!=='independent'?'Updated RB split':r.engine==='independent'&&local.lift>0?'Historical role +'+f(local.lift):'',local.linemen.length?'OL injury':'',g?f(g.points)+' PPR earned':''].filter(Boolean)
+ const record=saved.find(v=>v.playerId===i)
+ const final=record?.final||g?.final
+ if(final||g||record?.locked){
+  const actual=final?(g?.final&&g.played?g.points:record?.actual):null
+  const status=final?(actual==null?'Final · No confirmed stats':'Final'):g?esc(g.clock)+' · '+fmtScore(g.points)+' PPR so far':'Awaiting final'
+  const estimate=!final&&g&&s.live?' · Live estimate '+fmtScore(x.mean):''
+  const label='<div><b>'+name(i)+' · '+esc(d.pos)+' · '+opp+'</b><small>'+status+estimate+'</small><small>'+modelNames[keyModel]+' · '+historyNote(record,keyModel)+'</small></div>'
+  const details=open?'<div class="modelHistory">'+Object.entries(modelNames).map(([key,title])=>'<div><b>'+title+'</b>'+resultStrip(record,key,actual)+'</div>').join('')+'<p>Prediction error = pregame minus actual. A dash means unavailable. Only pregame snapshots are used.</p></div>'+v2Detail(record)+componentStats(record,true):''
+  return '<tr class="historyRow"><td colspan="'+columns+'"><button id="row'+i+'" class="resultCard" aria-expanded="'+open+'" onclick="toggleRow(this.id.slice(3))">'+label+resultStrip(record,keyModel,actual)+'</button>'+details+'</td></tr>'
  }
- const group=(t,l)=>'<tr class="group"><th colspan="9">'+t+' · '+l.length+'</th></tr>'+l.map(row).join('')
+ const when=esc(d.match.split(' · ')[1]||'Bye')
+ return '<tr class="scoreRow"><td><button type="button" id="row'+i+'" class="person" aria-expanded="'+open+'" onclick="toggleRow(this.id.slice(3))"><b aria-hidden="true">'+(open?'−':'+')+'</b><span><strong>'+name(i)+'</strong>'+esc(d.pos+' · '+d.team)+' '+opp+'<span class="keyTag">'+(g?esc(g.clock):when)+'</span><em>'+esc(tags.join(' · '))+'</em></span></button></td><td>'+(d.sleeper==null?'—':f(d.sleeper))+adjusted+'</td><td>'+f(x.benchmark)+'<span class="mobileProp">'+optScore+'</span></td><td class="wide">'+optScore+'</td><td>'+f(local.ppr)+mobileTypical+'</td>'+desktopTypical+'<td class="expected">'+f(x.mean)+(m.v2?'<span class="medianLine" aria-label="Typical V2 median">'+(x.v2==null?'—':f(x.v2))+'</span>':'')+'</td><td class="wide">'+f(x.bounds[k])+'</td><td class="wide">'+f(x.bounds[6-k])+'</td><td class="wide">'+pct(x.ten)+'</td></tr>'+(open?'<tr class="calc"><td colspan="'+columns+'">'+math(i,x)+'</td></tr>':'')
+ }
+ const group=(t,l)=>'<tr class="group"><th colspan="'+columns+'">'+t+' · '+l.length+'</th></tr>'+l.map(row).join('')
  const score=i=>key=='low'?data[i].bounds[k]:key=='high'?data[i].bounds[6-k]:data[i][key]
  const ordered=l=>[...l].sort((a,b)=>score(b)-score(a))
  const extras=(m.extras||[]).filter(i=>!s.lineup.includes(i))
@@ -353,10 +503,11 @@ function trust(i,x){
  const observed=group&&group.n>=50&&h&&load(i)[0]===1&&load(i)[1]===1?'<p>Across '+group.n.toLocaleString()+' past active performances with similar 10+ odds, the average prediction was '+pct(group.predicted)+' and '+pct(group.observed)+' reached 10.</p>':''
  const workload=a.games&&['WR','RB','TE','QB'].includes(p[i].pos)?'<p>Recent workload · '+f(a.work)+' '+(p[i].pos==='QB'?'pass attempts':'targets + carries')+' per appearance, with a standard deviation of '+f(a.spread)+' across '+a.games+' games. '+(p[i].pos==='QB'?'':a.red+' red-zone target'+(a.red===1?'':'s')+', '+a.goal+' carries inside the five and '+f(a.air)+' air yards per target.')+'</p>':''
  const d=p[i],wx=d.weather,def=d.defense
+ const split=d.splitChanged?'<p><b>Updated Sleeper carries</b> · '+d.backfield.map(v=>esc(v.name)+' '+f(v.carries)).join(' · ')+'. Current uses this split. The older sportsbook adjustment is withheld. Independent estimates workload from history.</p>':''
  const role=d.missing.length?'<p><b>Expanded role</b> · '+esc(d.missing.join(', '))+' unavailable in the feed. Base '+f(d.carries)+' carries. Backup history gets '+pct(d.history_factor*s.usage_weight)+' weight before scenario transfers.</p>':''
  const match=def.count?'<p><b>'+esc(d.opp)+' · '+def.count+' games</b> · Matched RBs averaged '+f(def.actual)+' PPR against '+f(def.projected)+' projected per game. Adjusted rushing error '+sg(def.rushing*100)+'%, receiving '+sg(def.receiving*100)+'%.</p>':''
  const weather=wx.issued?'<p><b>NWS at kickoff</b> · '+esc(wx.summary)+' · '+wx.temp+'°F · '+(wx.rain??'—')+'% precipitation · '+wx.wind+' mph'+(wx.gust!=null?' gusting to '+wx.gust:'')+'. Updated '+new Date(wx.issued).toLocaleString()+'.</p>':'<p>Neutral weather · covered venue or forecast unavailable.</p>'
- return role+match+weather+(s.wind[d.teamCode]!=null?'<p>Wind override · '+s.wind[d.teamCode]+' mph</p>':'')+probabilities(x)+'<p><b>Earlier model accuracy</b> · '+copy+'</p>'+observed+calibrated+workload
+ return split+role+match+weather+(s.wind[d.teamCode]!=null?'<p>Wind override · '+s.wind[d.teamCode]+' mph</p>':'')+probabilities(x)+'<p><b>Earlier model accuracy</b> · '+copy+'</p>'+observed+calibrated+workload
 }
 const captions={goal_att:'Carries inside the five',rec_tgt:'Targets',rec:'Catches',routes:'Estimated routes',rec_yd:'Receiving yards',rec_td:'Receiving TDs',rush_att:'Carries',rush_yd:'Rushing yards',rush_td:'Rushing TDs',pass_att:'Pass attempts',pass_cmp:'Completions',pass_yd:'Passing yards',pass_td:'Passing TDs',pass_int:'Interceptions thrown',fum_lost:'Lost fumbles',fgm:'Field goals',fgmiss:'Missed field goals',fgm_yds_over_30:'FG yards over 30',xpm:'Extra points',xpmiss:'Missed PATs',sack:'Sacks',int:'Interceptions',fum_rec:'Fumble recoveries',def_td:'Defensive TDs',ff:'Forced fumbles',safe:'Safeties',blk_kick:'Blocked kicks'}
 const caption=k=>captions[k]||k.replace('pts_allow_','Points allowed ').replaceAll('_','–')
@@ -395,7 +546,7 @@ function updates(){
  $('live').checked=s.live
  $('markets').checked=s.prop_weight>0
  $('modeName').textContent={benchmark:'Current',independent:'Independent',events:'Game events',enhanced:'Enhanced'}[r.engine]
- $('modeDescription').textContent='Sleeper uses refreshed projections. Current uses the weekly baseline plus scenario adjustments. Independent uses local NFL history. The highlighted '+$('modeName').textContent+' result drives the range, odds and lineup.'+(s.live?' Once a game starts, it includes recorded PPR plus estimated remaining production.':' Live scoring is off.')
+ $('modeDescription').textContent='Sleeper uses refreshed projections. Current refreshes RB workloads from Sleeper and applies scenario adjustments. Independent uses local NFL history. The highlighted '+$('modeName').textContent+' result drives the range, odds and lineup.'+(s.live?' Once a game starts, it includes recorded PPR plus estimated remaining production.':' Live scoring is off.')
 }
 function modelDetail(i,x,line){
  const a=x.independent,props=r.pulse.props[i]||{},g=r.pulse.live[i]
@@ -432,6 +583,80 @@ function backtest(){
  '<p>2025 Weeks 1–17 and 2026 through Week '+(m.week-1)+'. Historical game lines may be closing prices. This replay covers the independent baseline before live scores, weather, prop or injury scenarios. Roster snapshots and game participation can differ from pregame information.</p>'
 }
 
+let wPool=null,wBusy=false
+function hideWaivers(){
+ $('waivers').hidden=true
+ $('waiverTab').setAttribute('aria-pressed',false)
+}
+async function waiverRequest(params){
+ const reply=await fetch('/waivers',params?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(params)}:{cache:'no-store'})
+ const data=await reply.json()
+ if(!reply.ok)throw Error(data.error)
+ return data
+}
+function waiverBusy(v){
+ wBusy=v
+ for(const el of [...$('wForm').elements,$('wRefresh')])el.disabled=v
+}
+async function openWaivers(){
+ $('scenarioView').hidden=$('accuracy').hidden=true
+ $('waivers').hidden=false
+ for(const id of ['tableTab','labTab','trackTab','waiverTab'])$(id).setAttribute('aria-pressed',id==='waiverTab')
+ if(wBusy)return
+ waiverBusy(true)
+ $('wMessage').textContent='Checking all league rosters and kickoff times…'
+ $('wResult').hidden=$('wForm').hidden=true
+ $('wSaved').textContent=''
+ try{
+  wPool=await waiverRequest()
+  $('wMessage').textContent=wPool.players.length+' unrostered · Week '+wPool.week+' · Checked '+stamp(wPool.checked)
+  $('wSlot').innerHTML=wPool.slots.map(x=>opt(x.slot,x.role+' · '+x.name)).join('')
+  $('wForm').hidden=!wPool.slots.length
+  waiverHistory(wPool.history)
+ }catch(e){wPool=null;$('wMessage').textContent=e.message}
+ finally{waiverBusy(false);if(wPool)waiverList()}
+}
+const wStarter=()=>wPool.slots.find(x=>x.slot===+$('wSlot').value)
+function waiverList(){
+ const st=wStarter(),query=$('wSearch').value.trim().toLowerCase()
+ const items=wPool.players.filter(x=>st&&(x.pos===st.role||st.role==='FLEX'&&['RB','WR','TE'].includes(x.pos))&&[x.name,x.team,x.pos].join(' ').toLowerCase().includes(query))
+ $('wPick').innerHTML=items.map(x=>opt(x.id,x.name+' · '+x.pos+' '+x.team+' · '+f(x.sleeper)+' PPR'+(x.tag?' · '+x.tag:''))).join('')
+ $('wCount').textContent=items.length+(items.length===1?' option':' options')+' · Sorted by Sleeper PPR'
+ waiverInfo()
+}
+function waiverInfo(){
+ const x=wPool.players.find(v=>v.id===$('wPick').value)
+ $('wMatch').textContent=x?x.team+' vs '+(x.opponent||'TBD')+' · '+stamp(x.kick)+(x.tag?' · '+x.tag:''):'No eligible match. Try a different starter or search.'
+ $('wSubmit').disabled=!x||wBusy
+}
+function waiverHistory(rows){
+ $('wSaved').innerHTML=rows.map((v,j)=>'<button onclick="showWaiver(wPool.history['+j+'])"><b>'+esc(v.player.name)+' vs '+esc(v.starter.name)+'</b><span>'+sg(100*(v.player.win-v.starter.win))+' pp · '+modelNames[v.engine==='benchmark'?'current':v.engine]+' · '+stamp(v.saved)+'</span></button>').join('')||'<p>No comparisons saved this week.</p>'
+}
+function showWaiver(data){
+ const a=data.player,b=data.starter,card=$('wResult'),gain=(a.win-b.win)*100
+ const stat=(label,fn)=>'<div class="wStats"><span>'+label+'</span><b>'+fn(a)+'</b><b>'+fn(b)+'</b></div>'
+ card.hidden=false
+ card.innerHTML='<small>Saved · '+stamp(data.saved)+' · '+modelNames[data.engine==='benchmark'?'current':data.engine]+'</small><h3>'+esc(a.name)+' instead of '+esc(b.name)+'</h3><p>'+sg(a.mean-b.mean)+' projected PPR · '+sg(gain)+' percentage points to win. '+esc(a.name)+' outscores '+esc(b.name)+' in '+pct(data.duel.win)+' of draws.</p>'+
+ stat(b.role,v=>esc(v.name))+stat('Projected PPR',v=>f(v.mean))+stat('80% range',v=>f(v.range[0])+' – '+f(v.range[2]))+stat('10+ PPR',v=>pct(v.ten))+stat('Below 8 PPR',v=>pct(v.bust))+stat('Chance to play',v=>pct(v.active))+stat('Team PPR',v=>f(v.total))+stat('Matchup win',v=>pct(v.win))+stat('Sleeper PPR',v=>v.sleeper==null?'—':f(v.sleeper))+
+ '<p>'+data.n.toLocaleString('en-US')+' paired simulations · Saved results reflect conditions at run time.'+(data.stale.length?' Stale feeds · '+esc(data.stale.join(', ')):'')+'</p>'
+ if(!$('waivers').hidden)card.focus()
+}
+$('wForm').onsubmit=async e=>{
+ e.preventDefault()
+ if(wBusy||!wPool||!wStarter())return
+ const st=wStarter()
+ waiverBusy(true)
+ $('wResult').hidden=true
+ $('wMessage').textContent='Checking availability and simulating…'
+ $('wSubmit').textContent='Simulating…'
+ try{
+  const data=await waiverRequest({season:wPool.season,week:wPool.week,slot:st.slot,starter:st.id,player:$('wPick').value,engine:$('wEngine').value})
+  wPool.history=data.history
+  waiverHistory(data.history);showWaiver(data.result)
+  $('wMessage').textContent='Saved · '+stamp(data.result.saved)
+ }catch(e){$('wMessage').textContent=e.message}
+ finally{waiverBusy(false);waiverInfo();$('wSubmit').textContent='Simulate & save'}
+}
 async function init(){
  m=await (await fetch('/meta')).json();p=m.players; scores();backtest();$('bust').onchange=e=>{if(e.target.value!==''&&e.target.checkValidity()){s.bust=+e.target.value;run()}else e.target.reportValidity()}
  $('context').textContent='Week '+m.week+'   /   Playoffs   /   Seed '+m.seeds[0]+' vs '+m.seeds[1]+'   /   Full PPR'
@@ -446,8 +671,22 @@ async function init(){
  if(!i)continue
  let bt=document.createElement('button');bt.textContent=label;bt.onclick=()=>{edit(i);change(a,b);if(i==l&&a==0)slot(0)};$('presets').append(bt)
  }
+ setupTypical()
+ $('accModel').innerHTML=Object.entries(modelNames).map(([key,title])=>opt(key,title)).join('')
  reset()
- setInterval(()=>{if(!document.hidden&&!$('accuracy').hidden){openTrack();return}if(!document.hidden&&s.live&&r&&!$('busy').textContent.includes('…'))run()},60000)
+ readCards()
+ setInterval(async()=>{
+  if(document.hidden||!r||!s.live||!$('waivers').hidden||!$('accuracy').hidden)return
+  try{
+   const reply=await fetch('/meta',{cache:'no-store'})
+   if(!reply.ok)return
+   const next=await reply.json()
+   if(next.week!==m.week||next.ids.join()!=m.ids.join()||next.star.join()!=m.star.join())return
+   m=next;p=m.players
+   if(!$('busy').textContent.includes('…'))run()
+  }catch(e){$('err').textContent='Could not refresh workload. Reload to retry.'}
+ },300000)
+ setInterval(()=>{if(!document.hidden&&!$('accuracy').hidden){openTrack();return}if(!document.hidden&&r&&$('waivers').hidden){readCards();if(s.live&&!$('busy').textContent.includes('…'))run()}},60000)
 }
 init().catch(e=>$('err').textContent=e.message)
 </script></body></html>

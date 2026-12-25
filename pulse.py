@@ -75,6 +75,7 @@ def progress(g):
     )
     teams = {v["team"]["abbreviation"]: v["score"] for v in c["competitors"]}
     return dict(
+        final=bool(s["type"].get("completed", state == "post")),
         remaining=left,
         clock=s["type"]["shortDetail"],
         score=" · ".join(f"{k} {v}" for k, v in teams.items()),
@@ -87,6 +88,7 @@ def live_score(stat, game):
     score = points(stat, ppr_rules())
     return {
         **game,
+        "played": bool(stat.get("gp")),
         "points": round(score, 2),
         "carries": stat.get("rush_att", 0),
         "yards": stat.get("rush_yd", 0),
@@ -201,7 +203,7 @@ def latest_rosters():
         data = get(f"https://api.sleeper.app/v1/league/{league}/rosters")
         return {
             r["roster_id"]: {
-                k: r.get(k) or [] for k in ("players", "starters", "reserve")
+                k: r.get(k) or [] for k in ("players", "starters", "reserve", "taxi")
             }
             for r in data
         }

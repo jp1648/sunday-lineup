@@ -99,3 +99,37 @@ class Scenarios(unittest.TestCase):
                     self.assertNotIn(
                         i, self.lab.run({"engine": mode, "slot": 0})["options"]
                     )
+
+
+class LiveBackfields(unittest.TestCase):
+    def test_replacement_has_no_second_transfer(self):
+        from unittest.mock import patch
+        from data import read
+
+        saved = read("2026-16-projections")[0]
+        lines = {
+            "11435": dict(saved["11435"], rush_att=13, rush_yd=48),
+            "4018": dict(rush_att=9, rush_yd=31, rec_tgt=2),
+        }
+        with patch("app.latest_lines", lines):
+            lab = Lab(1000)
+        m = lab.m
+        self.assertNotIn("9753", m.pool)
+        self.assertEqual(m.pool["4018"]["rush_att"], 9)
+        self.assertNotIn("goal_att", lines["4018"])
+        row = lab.meta["players"]["11435"]
+        self.assertTrue(row["splitChanged"])
+        self.assertEqual(row["base"], row["sleeper"])
+        self.assertEqual(row["carries"], 13)
+        self.assertEqual(m.projections["13670"], saved["13670"])
+        for engine in ("benchmark", "events", "enhanced"):
+            status = {i: [int(i != "9753"), 1] for i in lab.keys}
+            f = lab.run({"engine": engine, "status": status})["forecasts"]["11435"]
+            self.assertEqual(f["teammates"], 0)
+            self.assertIsNone(f["optimized"])
+
+    def test_no_live_carries_preserves_team_snapshot(self):
+        from model import refresh_backfields
+
+        old = {"11435": {"rush_att": 10}}
+        self.assertEqual(refresh_backfields(old, {"4018": {}}), (old, set()))

@@ -13,7 +13,7 @@ def stage():
     out = Path(tempfile.mkdtemp(prefix="cloud-", dir=D))
     target = out / "snapshot"
     target.mkdir()
-    for name in "Dockerfile config.toml index.html independent.py interval_lab.py enhanced.py unit_lab.py matchup_lab.py market_lab.py script_lab.py stat_props.py pulse.py tracker.py trainer.py train_sunday.py releases.py serve.py app.py model.py feeds.py usage.py lineup.py data.py events.py sim.py validation.py reliability.py opportunities.py".split():
+    for name in "Dockerfile config.toml index.html independent.py interval_lab.py enhanced.py unit_lab.py matchup_lab.py market_lab.py script_lab.py stat_props.py sleeper_median.py components.py v2_runtime.py target_component.py td_component.py waivers.py pulse.py tracker.py trainer.py train_sunday.py releases.py serve.py app.py model.py feeds.py usage.py lineup.py data.py events.py sim.py validation.py reliability.py opportunities.py".split():
         shutil.copyfile(src / name, out / name)
     if (D / "precision.json").exists():
         shutil.copyfile(D / "precision.json", target / "precision.json")
@@ -31,6 +31,7 @@ def stage():
         if (D/optional).exists():
             shutil.copyfile(D/optional,target/optional)
     for name in [
+        "sleeper-median.json", "component-fit.json", "v2-fit.json", "v2-history.csv", "player-games.parquet",
         "enhanced.json", "enhanced-fit.json", f"injuries-{y}.parquet",
         f"advstats_week_def_{y}.parquet", f"snap_counts_{y}.parquet",
         f"matchup-participation-{y-1}.csv",

@@ -65,7 +65,7 @@ def games(y, w):
         for t in e["competitions"][0]["competitors"]:
             abbr = t["team"]["abbreviation"]
             team = {"LAR": "LA", "JAC": "JAX", "WSH": "WAS"}.get(abbr, abbr)
-            result[team] = dict(kick=datetime.fromisoformat(e["date"]).isoformat(),
+            result[team] = dict(game=e.get("id"), kick=datetime.fromisoformat(e["date"]).isoformat(),
                                 pre=status["name"] == "STATUS_SCHEDULED",
                                 final=status["completed"])
     if not result:
@@ -93,7 +93,7 @@ def freeze(card, schedule, roster, forecasts, now):
             f = forecasts[i]
             row.update(saved=now.isoformat(), sleeper=d["sleeper"],
                        current=f["benchmark"], independent=f["independent"]["ppr"])
-            for key in ("enhanced","optimized","marketLines","practice","status"):
+            for key in ("enhanced","optimized","events","sleeperMedian","typical","v2","v2Range","components","targetRange","marketLines","practice","status"):
                 if f.get(key) is not None:
                     row[key]=f[key]
             rows[i] = row
@@ -111,7 +111,7 @@ def settle(card, schedule, stats, now):
             row["locked"] = True
             row["kick"] = g["kick"]
             if row.get("saved") and datetime.fromisoformat(row["saved"]) >= kick:
-                for key in (*MODELS, "saved","enhanced","optimized","marketLines","practice","status"):
+                for key in (*MODELS, "saved","enhanced","optimized","events","sleeperMedian","typical","v2","v2Range","components","targetRange","marketLines","practice","status"):
                     row.pop(key, None)
         if not g["final"]:
             continue
@@ -119,12 +119,33 @@ def settle(card, schedule, stats, now):
         line = stats.get(i, {})
         if line.get("gp"):
             row["actual"] = round(points(line, card["rules"]), 2)
+            if row.get("components"):
+                row["actualComponents"] = {k:line.get(k, 0) for k in row["components"]}
 
 
 def report(card, now):
     rows = []
-    for row in card["rows"].values():
-        v = dict(row)
+    for player_id, row in card["rows"].items():
+        v = dict(row, playerId=player_id)
+        kick = datetime.fromisoformat(v["kick"])
+        if not v.get("saved") or datetime.fromisoformat(v["saved"]) >= kick:
+            for field in (*MODELS, "enhanced", "optimized", "events", "sleeperMedian", "typical", "v2", "v2Range", "components", "targetRange", "actualComponents", "saved"):
+                v.pop(field, None)
+        if not v.get("final"):
+            v.pop("actual", None)
+            v.pop("actualComponents", None)
+        if v.get("actualComponents") and v.get("components"):
+            v["componentErrors"] = {k:round(value - v["actualComponents"][k], 5)
+                                    for k,value in v["components"].items()}
+        if v.get("sleeperMedian") is not None and v.get("actual") is not None:
+            v["sleeperMedianError"] = round(abs(v["sleeperMedian"] - v["actual"]), 6)
+        if v.get("v2") is not None and v.get("actual") is not None:
+            v["v2Error"] = round(abs(v["v2"] - v["actual"]), 6)
+            if v.get("v2Range"):
+                low, _, high = v["v2Range"]
+                v["v2Covered"] = low <= v["actual"] <= high
+        if v.get("typical") is not None and v.get("actual") is not None:
+            v["typicalError"] = round(abs(v["typical"] - v["actual"]), 6)
         v["locked"] = bool(v.get("locked") or now >= datetime.fromisoformat(v["kick"]))
         if all(v.get(k) is not None for k in (*MODELS, "actual")) and v.get("saved"):
             errors = {k: round(abs(v[k] - v["actual"]), 6) for k in MODELS}
@@ -179,9 +200,16 @@ def tick():
         future = [datetime.fromisoformat(g["kick"]) - now for g in board.values() if g["pre"]]
         soon = any(timedelta() < t <= timedelta(minutes=75) for t in future)
         elapsed = now - datetime.fromisoformat(previous) if previous else timedelta(days=10)
-        if not soon and elapsed < timedelta(minutes=55):
+        # Populate the new model for upcoming games only. Never backfill a kickoff.
+        missing_events = active and any(
+            row.get("saved") and row.get("events") is None and not row.get("locked")
+            and board.get(row["team"], {}).get("pre")
+            and datetime.fromisoformat(board[row["team"]]["kick"]) > now
+            for row in card["rows"].values()
+        )
+        if not soon and not missing_events and elapsed < timedelta(minutes=55):
             continue
-        if active and future and (soon or elapsed >= timedelta(minutes=55)):
+        if active and future and (soon or missing_events or elapsed >= timedelta(minutes=55)):
             roster, forecasts = capture()
             board = games(year, week)
             freeze(card, board, roster, forecasts, datetime.now(UTC))

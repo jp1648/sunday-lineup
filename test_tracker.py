@@ -22,6 +22,24 @@ class TrackerTests(unittest.TestCase):
     def row(self):
         return report(self.card, self.kick)["rows"][0]
 
+    def test_result_without_forecast_stays_unpaired(self):
+        self.save(self.early)
+        self.card["rows"]["1"].update(saved=self.kick.isoformat(), actual=13.7, final=True)
+        row = self.row()
+        self.assertEqual(row["playerId"], "1")
+        self.assertEqual(row["actual"], 13.7)
+        for field in ("saved", "current", "errors", "best"):
+            self.assertNotIn(field, row)
+
+    def test_game_events_lock_and_final_only(self):
+        self.f["1"]["events"] = 7
+        self.save(self.early)
+        self.card["rows"]["1"]["actual"] = 4
+        self.assertNotIn("actual", self.row())
+        self.f["1"]["events"] = 42
+        self.save(self.kick)
+        self.assertEqual(self.row()["events"], 7)
+
     def test_last_pregame_and_race(self):
         self.save(self.early)
         self.f["1"]["benchmark"] = 15
@@ -42,6 +60,40 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(self.row()["enhancedError"], 9.5)
         self.assertEqual(self.row()["practice"], "Limited")
         self.assertEqual(len(self.row()["errors"]), 3)
+
+    def test_component_snapshot_and_stat_corrections(self):
+        self.f["1"].update(typical=9, components={"rec": 4.1, "rec_td": 0.2})
+        self.save(self.early)
+        self.f["1"]["typical"] = 12
+        self.save(self.kick)
+        self.assertNotIn("actualComponents", self.row())
+        self.schedule["SEA"].update(pre=False, final=True)
+        for rec in (2, 3):
+            settle(self.card, self.schedule, {"1":{"gp":1,"rec":rec}}, self.kick)
+            row = self.row()
+            self.assertEqual(row["typicalError"], 9 - rec)
+            self.assertEqual(row["actualComponents"], {"rec":rec,"rec_td":0})
+            self.assertAlmostEqual(row["componentErrors"]["rec"], 4.1 - rec)
+        self.card["rows"]["1"]["saved"]=self.kick.isoformat()
+        self.assertNotIn("components",self.row())
+        self.assertNotIn("typical",self.row())
+
+    def test_v2_pregame_interval_and_final_correction(self):
+        self.f["1"].update(v2=8, v2Range=[4,8,14])
+        self.save(self.early)
+        self.f["1"].update(v2=25, v2Range=[16,25,29])
+        self.save(self.kick)
+        self.assertNotIn("v2Error", self.row())
+        self.schedule["SEA"].update(pre=False, final=True)
+        settle(self.card,self.schedule,{"1":{"gp":1,"rec":4}},self.kick)
+        self.assertTrue(self.row()["v2Covered"])
+        self.assertEqual(self.row()["v2Error"],4)
+        settle(self.card,self.schedule,{"1":{"gp":1,"rec":3}},self.kick)
+        self.assertFalse(self.row()["v2Covered"])
+        self.assertEqual(self.row()["v2Error"],5)
+        self.card["rows"]["1"]["saved"]=self.kick.isoformat()
+        for key in ("v2","v2Range","v2Covered","v2Error"):
+            self.assertNotIn(key,self.row())
 
     def test_already_underway(self):
         self.schedule["SEA"]["pre"] = False
@@ -97,7 +149,9 @@ class TrackerTests(unittest.TestCase):
         lab = Lab(1000)
         capture = lab.run({"live": False}, projections_only=True)
         display = lab.run({})["forecasts"]
+        events = lab.run({"engine": "events", "live": False})["forecasts"]
         for i, v in capture.items():
+            self.assertAlmostEqual(events[i]["mean"], v["events"])
             self.assertEqual(display[i]["optimized"], v["optimized"])
             self.assertEqual(display[i]["benchmark"], v["benchmark"])
             self.assertEqual(display[i]["independent"]["ppr"], v["independent"]["ppr"])

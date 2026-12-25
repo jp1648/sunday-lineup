@@ -271,7 +271,7 @@ def simulate(artifact, model, points, volume, transfer, props, weight):
     n = len(points)
     result = points.copy()
     details = {}
-    baseline = read(f"{C['season']}-{C['week']}-projections")[0] if weight else {}
+    baseline = getattr(model, "projections", {})
     shocks = {}
     for j, i in enumerate(model.ids):
         p = artifact.get("players", {}).get(i)
@@ -283,9 +283,11 @@ def simulate(artifact, model, points, volume, transfer, props, weight):
             shocks[pair] = shock("script-" + pair, n)
         z = shocks[pair] * (1 if t < o else -1)
         f = p["features"]
-        adj = np.clip(sum(p["terms"].values()), -3, 3)
+        changed = pos == "RB" and i in P and P[i][1] in getattr(model, "changed_rooms", set())
+        terms = (v for k, v in p["terms"].items() if not (changed and k == "market"))
+        adj = np.clip(sum(terms), -3, 3)
         extra = 0.0
-        if weight and "market_delta" not in f:
+        if weight and (changed or "market_delta" not in f):
             lines = props.get(i, {})
             stats = baseline.get(i, {})
             gap = sum(

@@ -25,10 +25,11 @@ from independent import model_data, sample as sample_independent, apply_live
 from pulse import Pulse, latest_rosters
 from interval_lab import reference
 import enhanced
+import sleeper_median
 
 
 class Lab:
-    def __init__(self, n=C["simulations"], rosters=None):
+    def __init__(self, n=C["simulations"], rosters=None, comparison=None):
         self.n = n
         y, w = C["season"], C["week"]
         meta = read(str(y))[0]
@@ -61,9 +62,13 @@ class Lab:
                 source = "Sleeper roster"
         teams = [meta["teams"][str(j)] for j in [me, other]]
         owned = {i for t in meta["teams"].values() for i in t["players"]}
+        if rosters:
+            if comparison and len(rosters) == C["teams"]:
+                owned.clear()
+            owned.update(i for t in rosters.values() for field in ("players", "reserve", "taxi") for i in t.get(field, []))
         extras = [
             i
-            for i in dict.fromkeys(C.get("comparison", {}).get("players", []))
+            for i in dict.fromkeys([comparison] if comparison else C.get("comparison", {}).get("players", []))
             if i in P and i not in owned and P[i][0] in C["shape"]
         ]
         teams[0] = {**teams[0], "players": teams[0]["players"] + extras}
@@ -71,7 +76,7 @@ class Lab:
         seed = standings(meta)
         self.tie = bool(seed[me - 1] < seed[other - 1])
         self.skill = pd.read_csv(D / "teams.csv").set_index("roster").efficiency[other]
-        self.m = m = Week(y, w, teams, ppr_rules(), True)
+        self.m = m = Week(y, w, teams, ppr_rules(), True, latest=latest_lines)
         self.ids = m.ids[m.blocks[0]]
         self.pulse = Pulse()
         self.schedule = list(G[(G.season == y) & (G.week == w)].itertuples())
@@ -121,8 +126,15 @@ class Lab:
                 ),
             }
         for j, i in enumerate(m.ids):
+            changed = P[i][0] == "RB" and P[i][1] in m.changed_rooms
             players[i].update(
                 m.info[j],
+                splitChanged=changed,
+                backfield=[
+                    {"name": P[k][3], "carries": v.get("rush_att", 0)}
+                    for k, v in m.pool.items()
+                    if P[k][:2] == P[i][:2] and v.get("rush_att", 0) > 0
+                ] if changed else [],
                 sleeper=(projection(i, latest_lines[i], ppr_rules())
                          if latest_lines is not None and i in latest_lines
                          else None if latest_lines is not None or not m.active[j]
@@ -135,7 +147,14 @@ class Lab:
                 teamCode=m.teams[j],
                 opp=m.opps[j],
             )
+        import components
+        self.adjustment = sleeper_median.load()
+        self.typical, report = components.live(P, latest_lines or m.projections, m.ids)
         self.meta = {
+            "sleeperMedian": self.adjustment,
+            "typical": bool(report),
+            "v2": any("v2Range" in v for v in self.typical.values()),
+            "typicalReport": report,
             "players": players,
             "updated": m.feed.get("updated"),
             "extras": extras,
@@ -164,6 +183,21 @@ class Lab:
             "season": y,
             "week": w,
         }
+
+    def stat_forecast(self, i, pulse):
+        if i in pulse["live"] or not self.chance[i]:
+            return {}
+        player = self.meta["players"][i]
+        median = sleeper_median.predict(self.adjustment.get("offsets", {}),
+                                        player["pos"], player["sleeper"])
+        adjusted = {"sleeperMedian": median} if median is not None else {}
+        if i not in self.typical:
+            return adjusted
+        row = self.typical[i]
+        if "v2Range" in row:
+            adjusted.update(v2=row["v2Range"][1], v2Range=row["v2Range"])
+        return {**adjusted, "typical": row["typical"], "targetRange": row.get("targetRange"),
+                "components": {k:v for k,v in row.items() if k not in ("typical","targetRange","v2Range")}}
 
     def run(self, params, online=False, *, projections_only=False):
         m = self.m
@@ -239,6 +273,9 @@ class Lab:
             for j, i in enumerate(m.ids):
                 f = self.enhanced.get("players", {}).get(i, {}).get("features", {})
                 # The fitted correction only covers yards and receptions.
+                # Archived prop deltas were calibrated against the old backfield.
+                if self.meta["players"][i]["splitChanged"]:
+                    continue
                 if i in pulse["live"] or "market_delta" not in f:
                     continue
                 if "market_rushing_attempts" in f and "market_rushing_yards" not in f:
@@ -253,7 +290,13 @@ class Lab:
                 self.enhanced, m, pts, volume, delta, pulse["props"], settings["prop_weight"]
             )
             if projections_only:
-                return {i: {"benchmark": float(baseline[j]), "independent": info[i],
+                del independent, expected, pts
+                event_draws, event_lines = simulate(
+                    m, C["season"], C["week"], volume, loads, settings, C["seed"], wind, props
+                )
+                event_means = event_draws.mean(0) / 100
+                del event_draws, event_lines
+                return {i: {**self.stat_forecast(i, pulse), "events": float(event_means[j]), "benchmark": float(baseline[j]), "independent": info[i],
                             "enhanced": float(adjusted_draws[:,j].mean()/100) if i in context_info else None,
                             "optimized": optimized.get(i),
                             "marketLines": pulse["props"].get(i,{}),
@@ -358,6 +401,7 @@ class Lab:
                     },
                 }
             forecasts[i] = {
+                **self.stat_forecast(i, pulse),
                 "bounds": bounds,
                 "reference": reference(engine, m.pos[j], avg, bounds, m.info[j]["base"], self.precision)
                 if standard and i not in pulse["live"] and np.all(volume[:,j] == 1)
@@ -459,9 +503,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def waiver_api(self, params=None):
+        import waivers
+        try:
+            self.reply(waivers.handle(lab, params))
+        except ValueError as exc:
+            self.reply({"error": str(exc)}, 409)
+        except Exception as exc:
+            print("Waiver service unavailable", type(exc).__name__)
+            self.reply({"error": "Could not verify the waiver list or saved results. Refresh and retry."}, 503)
+
     def do_GET(self):
         if self.path == "/":
             self.reply(Path(__file__).with_name("index.html").read_bytes())
+        elif self.path == "/waivers":
+            self.waiver_api()
         elif self.path == "/accuracy":
             from tracker import Archive, report, UTC
             if not os.getenv("TRACKER_BUCKET"):
@@ -474,7 +530,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/meta":
             global lab, checked, roster_check
             reload_lab = False
-            if time.monotonic() - checked > 900:
+            if time.monotonic() - checked > 300:
                 checked = time.monotonic()
                 refresh()
                 refresh_projections()
@@ -491,7 +547,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if (
-            self.path != "/run"
+            self.path not in ("/run", "/waivers")
             or self.headers.get("Content-Type") != "application/json"
             or int(self.headers.get("Content-Length", 0)) > 32768
         ):
@@ -500,6 +556,8 @@ class Handler(BaseHTTPRequestHandler):
             params = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if params.get("week", C["week"]) != C["week"]:
                 return self.reply({"error": "New week available"}, 409)
+            if self.path == "/waivers":
+                return self.waiver_api(params)
             self.reply(lab.run(params, online=True))
         except (ValueError, TypeError, KeyError, AttributeError, IndexError) as e:
             self.reply({"error": str(e)}, 400)
@@ -513,7 +571,7 @@ def initialize():
     checked = (
         time.monotonic()
         if lab.meta["updated"]
-        and time.time() - datetime.fromisoformat(lab.meta["updated"]).timestamp() < 900
+        and time.time() - datetime.fromisoformat(lab.meta["updated"]).timestamp() < 300
         else -1000
     )
 

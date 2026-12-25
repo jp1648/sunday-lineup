@@ -49,13 +49,27 @@ For offline CSV import skip data.py and use the existing snapshot in SIM_DATA. T
 
 ## Sunday app
 
-Double-click Open Sunday.command on macOS or run python app.py with SIM_DATA set. Visit http://127.0.0.1:8764 on the same Mac. This Week 16 snapshot is read-only. The launcher looks for the data folder by project name on the same volume. Base projections and roster data stay fixed until restart. Injury overrides and lineup swaps last until reset or reload. The local server listens on loopback. Set SLEEPER_LEAGUE_ID externally for read-only lineup refresh. Keep remote access private.
+Double-click Open Sunday.command on macOS or run python app.py with SIM_DATA set. Visit http://127.0.0.1:8764 on the same Mac. This Week 16 snapshot is read-only. The launcher looks for the data folder by project name on the same volume. When live data is available, the app checks roster changes and refreshes projected RB workloads on a five-minute schedule while the live projections view is open. Injury overrides and lineup swaps last until reset or reload. The local server listens on loopback. Set SLEEPER_LEAGUE_ID externally for read-only lineup refresh. Keep remote access private.
 
 Use the slot menu to hold nine starters fixed and compare every legal replacement. The opponent substitutes using simulated availability. A player you leave in the lineup scores zero if inactive. Season simulations separately assume both managers can substitute. The same seeded draws are reused for each comparison to reduce noise. The model estimates risk under each scenario, not the probability that a particular injury report is true.
 
 usage.py fits ridge regression separately for QB, WR, RB and TE on prior seasons starting in 2023. Features include recent snaps, catches, pass attempts, carries, targets and points over the last one, two and up to five appearances. The blend defaults to 25% independent and 75% Sleeper when three prior games are available, otherwise all Sleeper. The opponent adjustment compares points allowed by position to league averages, using 65% season and 35% last five, six games of shrinkage and a 35% effect weight. K and DEF retain provider and market estimates. The optional current.parquet file supplements the historical database for completed weeks of the current season.
 
 Scenario assumptions are heuristic. Unavailable or limited players transfer 60% of projected missing carries to RBs and 45% of targets to RBs, WRs and TEs in proportion to remaining projected opportunities. Each carry adds 0.43 and target 1.5 PPR. Inside-five carries get a separate TD component. A missing starting QB can reduce WR/TE production by 15%. Adjustments are clipped to minus six through plus ten. Capacity scales the mean and its square root scales score dispersion. Overrides cannot create a projection for someone absent from the projection pool. Historical injury tags were unavailable, so the matchup backtest isolates the projection changes without these injury scenarios.
+
+### Running back workload updates
+
+Current and Game events use a single Sleeper projection set for each backfield. When a team has fresh projected carries, its latest RB rows replace that team’s saved rows together, including new backs. A player omitted from the new split cannot also donate the old projected carries. A team without any fresh projected carries keeps the saved split. The server uses the last successful feed when a refresh fails. On a cold start without a feed, it uses the weekly snapshot.
+
+If the set of backs projected for carries changes, the app shows the new split in player details, suppresses Optimized and omits the archived market contribution from Enhanced for those backs. Independent still uses prior NFL workload and injury history and can overestimate a returning player's teammate. Historical replays continue to use their archived input data.
+
+## Waiver comparisons on Cloud Run
+
+Open Waivers, choose a starter and model, search by player or team and select **Simulate & save**. The comparison holds the other starters fixed and uses the same simulated games for both lineups. The matchup change is the candidate's win probability minus the starter's in percentage points. The 80% range spans the 10th through 90th percentiles. Runs use live scoring and default injury assumptions independently of edits on the lineup tab.
+
+Authenticated GET /waivers returns season, week, slots, unrostered candidates and the 30 latest saved comparisons this week. POST /waivers accepts application/json with season, week, slot (integer index), starter (current player ID), player (candidate ID) and engine (benchmark, independent, events or enhanced). Use IDs from GET. The server rechecks rosters, model coverage, positional eligibility and kickoff times. A successful POST returns result and history. Each run saves a new private weekly SQLite snapshot under the waivers prefix in TRACKER_BUCKET using the Cloud Run service identity. Concurrent saves retry against the newest version. This feature requires the configured cloud archive and live feeds.
+
+Only players with projection and model coverage and a matching unstarted slot appear. Unrostered players may still have claim restrictions. Confirm availability in Sleeper. Sunday never submits claims, drops players or edits the roster.
 
 ## Game events and validation
 
@@ -138,3 +152,57 @@ The trainer requires the previous NFL slate to be final and the upcoming slate t
 The trainer verifies full-PPR scoring, previous team totals, NFL team coverage, current roster availability, historical replay coverage and finite 100,000-draw output for all three simulation engines. The independent model uses prior-week data. Backtest metrics are historical comparisons and do not replace live accuracy scores. Only after a second kickoff check can a job create weekly/YYYY-WW.zip. Conditional object creation prevents replacing a published week. A failed run leaves the previous release active. Inspect Cloud Run job logs for the failing check and retry before kickoff. The job never backfills predictions after kickoff.
 
 The private web server checks for a newer package at startup and at most once every five minutes while serving requests. The tracker checks before each execution. Both load the same data-only release and the web footer reports its training time. The Accuracy tab continues to read the separate, append-only pregame log. Model rollout tests use isolated synthetic week data and must never write to the weekly prefix.
+
+## Typical and component accuracy
+
+Typical estimates a median full-PPR score for projected RB, WR and TE players with at least four projected PPR points, conditional on playing. The point estimate is separate from the simulated mean, lineup odds and injury overrides. The app uses current projections where available and the weekly snapshot as a fallback. It freezes pregame predictions and individual stats through the existing tracker. After a confirmed final appearance, Accuracy → Typical displays projected minus actual targets, catches, receiving yards, receiving touchdowns, rushing yards and rushing touchdowns. Older games without a recorded estimate stay blank.
+
+- Target competition uses the full projected offense, with a team budget bounded by projected pass attempts, five previous team appearances and 160 targets of prior weight. The live range uses 100,000 seeded joint target allocations at projected team volume. The backtest uses their analytical expectations.
+- Receiving touchdowns use prior play-by-play. End-zone targets are inferred when air distance reaches the goal line. Other opportunities are grouped into red-zone plays, explosive catches of at least 20 yards and remaining targets. Conversion rates pool previous-season evidence by position. Individual usage includes the previous season at half weight, earlier weeks this season and a 40-target prior.
+- Each position and stat has its own nonnegative weights summing to one. Inputs include Sleeper, recent NFL performance and competition-adjusted receiving estimates where applicable. Expected stats are scored under league rules, retaining other Sleeper scoring categories. A position-specific adjustment based on past median residuals estimates Typical. The expected stats precede that adjustment.
+- Run `python component_replay.py` with SIM_DATA pointing to the existing replay inputs. It needs weekly NFL rosters, play-by-play, the compact game seed or NFL_DB, player mapping files, weekly Sleeper projections and stats, enhanced season replays and prop-comparison.csv. It writes component-replay.csv, component-validation.json and component-fit.json outside the checkout. Only a passing fit for the configured season is enabled. The historical fit stays fixed through the season. Weekly cloud releases refresh player histories and team context.
+
+### Validation through 2026 Week 14
+
+The 2025 replay trains on 2024. The 2026 replay trains on 2024–25. Rows cover matched league players who played and had projected PPR of at least four. Results exclude unavailable games and omit player-weeks without common baseline coverage. This retrospective replay uses historical weekly rosters and archived projections, whose exact pregame collection times are not universally verified. Optimized includes some untimed closing lines and falls back to Current when no usable quote exists. Current uses the 100,000-draw replay. Enhanced and Game events use their existing historical replays.
+
+| Absolute error in PPR | 2025 (1,327) | 2026 (1,308) | Pooled (2,635) |
+| --- | ---: | ---: | ---: |
+| Typical | 5.990 | 5.979 | 5.984 |
+| Optimized | 6.052 | 6.003 | 6.028 |
+| Game events | 6.100 | 6.064 | 6.082 |
+| Current | 6.125 | 6.072 | 6.099 |
+| Enhanced | 6.138 | 6.066 | 6.103 |
+| Sleeper | 6.143 | 6.063 | 6.103 |
+| Independent | 6.242 | 6.276 | 6.259 |
+| Component mean before median adjustment | 6.146 | 6.060 | 6.103 |
+| Adjusted Sleeper | 5.992 | 5.963 | 5.978 |
+
+Deployment requires lower mean absolute error than Current and Sleeper on the 2026 holdout and both test seasons pooled. Paired resampling of 31 season-weeks (10,000 draws) gave a pooled 95% improvement interval of 0.97–2.78% against Current, 1.07–2.83% against Sleeper and −0.36–1.79% against Optimized. Typical slightly increased RMSE relative to Current (7.759 vs 7.720). Adjusted Sleeper did slightly better overall. These results support a separate median estimate for absolute error. They do not establish that component modeling alone improves PPR prediction or that the median should replace expected scores in matchup simulations.
+
+
+## Adjusted Sleeper
+
+Adjusted Sleeper is a separate estimate of median PPR for active RB, WR and TE players projected at 4+ PPR. It adds the historical median of actual minus Sleeper to the unrounded league projection. Position estimates are pulled toward the pooled median using 100 additional observations of weight. The floor is zero. It does not alter scenario simulations. The green number below Sleeper shows the adjusted forecast. Select Adjusted Sleeper in Accuracy to review signed errors and weekly MAE on the private app.
+
+Run `python component_replay.py` to generate sleeper-median.json alongside the other replay artifacts. The fit uses only prior seasons, with 2024 for the 2025 replay and 2024–25 for 2026. The 2026 corrections are −1.40 RB, −1.63 WR and −1.08 TE. These coefficients stay fixed for the season. The app refreshes the underlying projections, and the scheduled tracker freezes the latest eligible reading before each kickoff. Games without a saved reading are left blank.
+
+The deployment check requires lower unrounded MAE than all seven existing forecasts on both the 2026 sample and pooled sample. The full comparison, week wins and 95% paired week-bootstrap intervals are in the adjusted and week_wins sections of component-validation.json. The model was previously examined on these weeks, so this is a repeated retrospective comparison. It is not a fresh prospective test.
+
+Across 31 matched weeks, Adjusted Sleeper beat Sleeper in 26 weeks and Typical in 16. Pooled relative MAE improvement versus raw Sleeper was 2.05% (95% interval 1.21% to 2.84%). The 0.11% improvement versus Typical was inconclusive (−0.18% to 0.41%). Pooled RMSE was 7.738 versus 7.695 for Sleeper. Typical edged it in 2025, and Optimized had the lowest pooled RB MAE. Use weekly tracking to evaluate future performance.
+
+## Typical V2 experiment
+
+Install requirements-v2.txt in a research environment. Set SIM_DATA to the replay directory. After generating component-replay.csv and preparing the Enhanced historical inputs, run `python typical_v2.py`. Use `--reuse-inputs` only with the same data snapshot. Optional `--preview` gets current Sleeper projections and filters the local preview to unstarted games using the NFL schedule. Preview assumes participation and does not write to Sleeper or the pregame log.
+
+The model fits CatBoost MultiQuantile to the difference between PPR and the projected Sleeper line, divided by the square root of the line plus four. Weights reverse this scaling in the loss. It learns interactions between projected usage, prior team target share, snaps, experience, positional competition, end-zone opportunities, prior misses, opponent performance, rest, team lines, injuries and available pregame props. Same-week game outcomes are excluded. Forecasts use the 20th, 50th and 80th percentiles, sorted to prevent crossing. These are conditional estimates, not minima or maxima.
+
+The 2025 development replay selected 25 trees of depth three from six configurations trained on 2024, using average quantile loss. Models trained on 2024–25 then predicted 2026 Weeks 1–14. The 2026 sample had been used for earlier model comparisons. Only V2 settings were held out. The two-season pooled result includes development data. Archives lack uniform as-of timestamps for league projections and team lines. Player props are filtered to dates before kickoff. Verified current-week injury signals were unavailable in the 2025 and 2026 evaluation inputs. Prior venue conditions proxy weather because a forecast archive was unavailable. Live context can differ from the replay.
+
+The comparison uses the same active, matched RB/WR/TE sample as Typical. Start/sit counts compare submitted starters to eligible bench players for their specific slot, excluding tied outcomes. Multiple comparisons can share a player. Lineup gains optimize eligible slots jointly, holding all unmatched starters fixed. These retrospective comparisons assume availability, ignore staggered lineup locks and cannot establish how many matchups would have been won.
+
+Outputs under SIM_DATA include v2-comparison.csv, v2-report.json (interval coverage, paired week bootstrap and selection scores), v2-replay.csv and optionally v2-preview.csv. On 1,308 2026 cases V2 MAE was 5.957 vs 5.963 for Adjusted Sleeper. RMSE was 7.746 vs 7.744, with 869 vs 870 correct eligible comparisons out of 1,296. The 20–80 interval covered 56.7% against a target of 60%. Pooled V2 MAE was 5.9875 vs 5.9777. V2 is experimental in both apps. It does not change simulation results, scenario inputs or lineup rankings.
+
+Run `python typical_v2.py --preview` and then `python export_v2.py` before staging the season image. Export checks numerical parity with CatBoost and writes v2-fit.json and v2-history.csv in SIM_DATA. Cloud Run uses NumPy for inference. The annual fit and years of experience stay fixed for this season. Each week the service adds newly completed games using the active player directory, reads refreshed weekly Enhanced features and recalculates workload from current Sleeper projections. A team change can misattribute the prior week's opponent. The weekly release checks that V2 produces forecasts. Players without weekly context or below four projected PPR receive no V2 estimate.
+
+The green V2 figure under Forecast is the median. Expand the row to see the central 60% range. The scheduled tracker saves the last pregame estimates for both rosters, excluding extras. In the private accuracy view select Typical V2 to review absolute error and range coverage on confirmed appearances. Score corrections update these metrics. Earlier kickoffs are never backfilled. Guest access excludes the archive.

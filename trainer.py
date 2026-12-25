@@ -148,6 +148,8 @@ def train(seed, w):
     lab = Lab(rosters=latest_rosters())
     if lab.meta["rosterSource"] != "Sleeper roster" or lab.n != 100000:
         raise ValueError("Roster or simulation mismatch")
+    if not lab.meta.get("v2"):
+        raise ValueError("Missing V2 projections")
     for engine in ("benchmark", "independent", "events","enhanced"):
         result = lab.run({"engine":engine,"live":False})
         json.dumps(result, allow_nan=False)

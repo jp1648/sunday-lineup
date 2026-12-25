@@ -46,7 +46,7 @@ def simulate(m, y, w, volume, loads, settings, seed, weather=None, props=None):
     n, k = volume.shape
     weather = weather or {}
     props = props or {}
-    proj = projections(y, w)
+    proj = getattr(m, "projections", None) or projections(y, w)
     ctx = context(y, w)
     sched = market(y, w)
     rules = ppr_rules()
