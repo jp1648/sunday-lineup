@@ -1,0 +1,106 @@
+season = 2026
+week = 16
+seed = 42
+simulations = 100000
+teams = 10
+playoff_teams = 6
+byes = 2
+playoff_start = 15
+championship = 17
+reseed = false
+slots = ["QB","RB","RB","WR","WR","TE","FLEX","FLEX","K","DEF"]
+bench = 5
+ir = 1
+hazard = 0.025
+persistent = 0.22
+market_weight = 0.32
+[play]
+Questionable = 0.82
+Doubtful = 0.15
+Out = 0.0
+IR = 0.0
+PUP = 0.0
+Sus = 0.0
+
+[shape]
+QB = 9
+RB = 3
+WR = 2.5
+TE = 2
+K = 5
+DEF = 4
+
+[standings]
+order = ["winning percentage", "points for", "points against"]
+playoff_tie = "higher seed"
+
+# Fixed full-PPR scoring for all analytical seasons.
+[ppr]
+blk_kick = 2.0
+def_st_ff = 1.0
+def_st_fum_rec = 1.0
+def_st_td = 6.0
+def_td = 6.0
+ff = 1.0
+fgm = 3.0
+fgm_yds_over_30 = 0.1
+fgmiss = -1.0
+fum_lost = -2.0
+fum_rec = 2.0
+fum_rec_td = 6.0
+int = 2.0
+pass_2pt = 2.0
+pass_int = -1.0
+pass_td = 4.0
+pass_yd = 0.04
+pts_allow_0 = 10.0
+pts_allow_14_20 = 1.0
+pts_allow_1_6 = 7.0
+pts_allow_28_34 = -1.0
+pts_allow_35p = -4.0
+pts_allow_7_13 = 4.0
+rec = 1.0
+rec_2pt = 2.0
+rec_td = 6.0
+rec_yd = 0.1
+rush_2pt = 2.0
+rush_td = 6.0
+rush_yd = 0.1
+sack = 1.0
+safe = 2.0
+st_ff = 1.0
+st_fum_rec = 1.0
+st_td = 6.0
+xpm = 1.0
+xpmiss = -1.0
+
+[adjustments]
+usage_weight = 0.25
+defense_weight = 0.35
+carry_transfer = 0.60
+target_transfer = 0.45
+
+[comparison]
+# Sleeper player IDs for what-if comparisons only. Never change a real roster.
+players = []
+
+[role]
+promoted_history = 0.10
+promoted_market = 0.50
+min_carry_gain = 4
+goal_transfer = 0.65
+goal_conversion = 0.32
+opponent_prior_games = 10
+
+[questionable]
+concussion = 0.40
+hamstring = 0.65
+ankle = 0.75
+knee = 0.70
+
+[shortcuts]
+# Optional public NFL display names in the scenario controls.
+featured = []
+compare = []
+injury = ""
+quarterback = ""

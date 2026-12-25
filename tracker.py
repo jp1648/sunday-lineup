@@ -1,0 +1,196 @@
+"""Append-only weekly scorecards. Only the scheduled job writes to the archive."""
+from datetime import datetime, timezone, timedelta
+import json
+import os
+from urllib.parse import quote
+import requests
+
+from data import C, ppr_rules
+from feeds import get
+from lineup import points
+
+UTC = timezone.utc
+MODELS = ("sleeper", "current", "independent")
+
+
+class Archive:
+    def __init__(self):
+        bucket = os.environ["TRACKER_BUCKET"]
+        token = requests.get(
+            "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+            headers={"Metadata-Flavor": "Google"}, timeout=5,
+        )
+        token.raise_for_status()
+        self.http = requests.Session()
+        self.http.headers["Authorization"] = "Bearer " + token.json()["access_token"]
+        self.path = "/storage/v1/b/" + bucket + "/o"
+        self.url = "https://storage.googleapis.com" + self.path
+
+    def cards(self):
+        latest = {}
+        params = {"prefix": "weeks/", "fields": "nextPageToken,items(name)"}
+        while True:
+            r = self.http.get(self.url, params=params, timeout=12)
+            r.raise_for_status()
+            page = r.json()
+            for item in page.get("items", []):
+                name = item["name"]
+                week = name.split("/")[1]
+                latest[week] = max(latest.get(week, ""), name)
+            if not page.get("nextPageToken"):
+                break
+            params["pageToken"] = page["nextPageToken"]
+        for week in sorted(latest, reverse=True):
+            r = self.http.get(self.url + "/" + quote(latest[week], safe=""),
+                              params={"alt": "media"}, timeout=12)
+            r.raise_for_status()
+            yield r.json()
+
+    def append(self, card):
+        key = f"weeks/{card['year']}-{card['week']:02d}/{card['checked']}.json"
+        r = self.http.post("https://storage.googleapis.com/upload" + self.path,
+                           params={"uploadType": "media", "name": key, "ifGenerationMatch": 0},
+                           json=card, timeout=15)
+        r.raise_for_status()
+
+
+def games(y, w):
+    board = get("https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
+                f"?dates={y}&seasontype=2&week={w}&limit=100")
+    result = {}
+    for e in board["events"]:
+        if e["season"]["year"] != y or e["week"]["number"] != w:
+            continue
+        status = e["status"]["type"]
+        for t in e["competitions"][0]["competitors"]:
+            abbr = t["team"]["abbreviation"]
+            team = {"LAR": "LA", "JAC": "JAX", "WSH": "WAS"}.get(abbr, abbr)
+            result[team] = dict(kick=datetime.fromisoformat(e["date"]).isoformat(),
+                                pre=status["name"] == "STATUS_SCHEDULED",
+                                final=status["completed"])
+    if not result:
+        raise ValueError("No verified NFL schedule")
+    return result
+
+
+def freeze(card, schedule, roster, forecasts, now):
+    """Never insert a post-kickoff estimate, even if computation ran long."""
+    rows = card["rows"]
+    for i, row in list(rows.items()):
+        g = schedule.get(row["team"])
+        if g and g["pre"] and now < datetime.fromisoformat(g["kick"]) and i not in roster and not row.get("locked"):
+            del rows[i]
+    for i, d in roster.items():
+        g = schedule.get(d["teamCode"])
+        if not g:
+            continue
+        old = rows.get(i, {})
+        if old.get("locked"):
+            continue
+        row = dict(name=d["name"], team=d["teamCode"], pos=d["pos"], side=d["side"],
+                   starter=d["starter"], kick=g["kick"])
+        if g["pre"] and now < datetime.fromisoformat(g["kick"]):
+            f = forecasts[i]
+            row.update(saved=now.isoformat(), sleeper=d["sleeper"],
+                       current=f["benchmark"], independent=f["independent"]["ppr"])
+            rows[i] = row
+        elif not old:
+            rows[i] = row
+
+
+def settle(card, schedule, stats, now):
+    for i, row in card["rows"].items():
+        g = schedule.get(row["team"])
+        if not g:
+            continue
+        kick = datetime.fromisoformat(g["kick"])
+        if not g["pre"] or now >= kick:
+            row["locked"] = True
+            row["kick"] = g["kick"]
+            if row.get("saved") and datetime.fromisoformat(row["saved"]) >= kick:
+                for key in (*MODELS, "saved"):
+                    row.pop(key, None)
+        if not g["final"]:
+            continue
+        row["final"] = True
+        line = stats.get(i, {})
+        if line.get("gp"):
+            row["actual"] = round(points(line, card["rules"]), 2)
+
+
+def report(card, now):
+    rows = []
+    for row in card["rows"].values():
+        v = dict(row)
+        v["locked"] = bool(v.get("locked") or now >= datetime.fromisoformat(v["kick"]))
+        if all(v.get(k) is not None for k in (*MODELS, "actual")) and v.get("saved"):
+            errors = {k: round(abs(v[k] - v["actual"]), 6) for k in MODELS}
+            v["errors"] = errors
+            v["best"] = [k for k in MODELS if errors[k] == min(errors.values())]
+        rows.append(v)
+    return dict(year=card["year"], week=card["week"], checked=card["checked"], rows=rows)
+
+
+def capture():
+    from feeds import refresh
+    from pulse import latest_rosters
+    from app import Lab, refresh_projections
+
+    if not refresh_projections():
+        raise ValueError("No fresh forecast")
+    refresh()
+    lab = Lab(rosters=latest_rosters())
+    if lab.meta["rosterSource"] != "Sleeper roster":
+        raise ValueError("Could not verify current rosters")
+    roster = {}
+    for i in lab.m.ids:
+        if i in lab.meta["extras"]:
+            continue
+        roster[i] = dict(lab.meta["players"][i], side="mine" if i in lab.ids else "opp",
+                         starter=i in lab.star or i in lab.their_star)
+    return roster, lab.run({"live": False}, projections_only=True)
+
+
+def tick():
+    store = Archive()
+    now = datetime.now(UTC)
+    y, w = C["season"], C["week"]
+    cards = list(store.cards())
+    if not any((c["year"], c["week"]) == (y, w) for c in cards):
+        cards.append(dict(year=y, week=w, rules=ppr_rules(), rows={}, n=C["simulations"]))
+    for card in cards:
+        year, week = card["year"], card["week"]
+        active = (year, week) == (y, w)
+        previous = card.get("checked")
+        if previous and now - datetime.fromisoformat(previous) < timedelta(minutes=5):
+            continue
+        if card["rows"]:
+            end = max(datetime.fromisoformat(r["kick"]) for r in card["rows"].values())
+            if now > end + timedelta(days=7):
+                continue
+        board = games(year, week)
+        future = [datetime.fromisoformat(g["kick"]) - now for g in board.values() if g["pre"]]
+        soon = any(timedelta() < t <= timedelta(minutes=75) for t in future)
+        elapsed = now - datetime.fromisoformat(previous) if previous else timedelta(days=10)
+        if not soon and elapsed < timedelta(minutes=55):
+            continue
+        if active and future and (soon or elapsed >= timedelta(minutes=55)):
+            roster, forecasts = capture()
+            board = games(year, week)
+            freeze(card, board, roster, forecasts, datetime.now(UTC))
+        stats = {}
+        if any(g["final"] for g in board.values()):
+            stats = get(f"https://api.sleeper.app/v1/stats/nfl/regular/{year}/{week}")
+            if not stats:
+                raise ValueError("Missing Sleeper results")
+        settle(card, board, stats, datetime.now(UTC))
+        card["checked"] = datetime.now(UTC).isoformat()
+        store.append(card)
+        print(year, week, "saved", sum("saved" in r for r in card["rows"].values()),
+              "scored", sum("actual" in r for r in card["rows"].values()))
+
+
+if __name__ == "__main__":
+    from releases import activate
+    activate()
+    tick()
