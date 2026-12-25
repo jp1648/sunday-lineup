@@ -102,9 +102,10 @@
 .ticker>b{color:#ddfa88}.ticker small{display:block;color:#cae0d6;letter-spacing:0;text-transform:none;white-space:normal}
 #pulseBar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px}#pulseBar label{display:flex;align-items:center;gap:4px}
 #pulseBar input{width:auto;accent-color:#17644e}#pulseBar button{padding:5px 10px}
-#board .scoreRow>td,#board .scoreHead>th{width:10%;padding:10px 5px;text-align:center}
-#board .scoreRow>td:first-child,#board .scoreHead>th:first-child{width:30%;text-align:left;padding-left:14px}
+#board .scoreRow>td,#board .scoreHead>th{width:9%;padding:10px 3px;text-align:center}
+#board .scoreRow>td:first-child,#board .scoreHead>th:first-child{width:28%;text-align:left;padding-left:14px}
 #board .scoreRow>td:last-child,#board .scoreHead>th:last-child{padding-right:8px}
+#board .mobileProp{display:none}
 #board .scoreRow .person{white-space:normal}
 #board .indInfo{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #cbd9d1}
 #board .person em{display:inline-block}#board .person .keyTag{font-size:11px;color:#276554}
@@ -113,22 +114,23 @@
  #board .scoreRow>td,#board .scoreHead>th{width:16%;font-size:12px;padding:9px 1px;white-space:normal}
  #board .scoreHead>th{font-size:10px;line-height:1.15}
  #board .scoreRow>td:first-child,#board .scoreHead>th:first-child{width:36%;padding-left:6px}
+ #board .mobileProp{display:block;color:#246649;font-size:10px;margin-top:4px}
  #board .scoreRow>.wide,#board .scoreHead>.wide{display:none}
  #board .person .keyTag{font-size:10px}#board .person{font-size:12px}
  #engines button{font-size:12px;padding:8px 3px}
 }
 </style>
-<div id="now"></div><div id="pulseBar"><label><input id="live" type="checkbox" checked onchange="s.live=this.checked;run()">Live scoring</label><label><input id="markets" type="checkbox" onchange="s.prop_weight=this.checked?.25:0;run()">Independent · blend props 25%</label><button onclick="run()">Refresh</button></div>
-<p class="note" id="updated"></p><p class="note" id="report"></p><div id="engines"><small>Model</small><button id="benchmark" onclick="engine('benchmark')" aria-pressed="true">Current model</button><button id="independent" onclick="engine('independent')" aria-pressed="false">Independent</button><button id="events" onclick="engine('events')" aria-pressed="false">Game events</button><p id="engineInfo"></p></div><div hidden><span id="modeName"></span></div>
+<div id="now"></div><div id="pulseBar"><label><input id="live" type="checkbox" checked onchange="s.live=this.checked;run()">Live scoring</label><label><input id="markets" type="checkbox" onchange="s.prop_weight=this.checked?.25:0;run()">Independent &amp; Enhanced · Picks 25%</label><button onclick="run()">Refresh</button></div>
+<p class="note" id="updated"></p><p class="note" id="report"></p><div id="engines"><small>Model</small><button id="benchmark" onclick="engine('benchmark')" aria-pressed="true">Current model</button><button id="independent" onclick="engine('independent')" aria-pressed="false">Independent</button><button id="events" onclick="engine('events')" aria-pressed="false">Game events</button><button id="enhanced" onclick="engine('enhanced')" aria-pressed="false">Enhanced</button><p id="engineInfo"></p></div><div hidden><span id="modeName"></span></div>
 
 <section id="board">
 <div class="intro">
 <div class="row"><div><small id="period">Week 16 · Full PPR</small><h1>Player projections</h1></div>
 <div class="tools"><select id="side" aria-label="Roster" onchange="renderTable()"><option value="mine">My roster</option><option value="opp">Opponent</option><option value="both">Both teams</option></select><select aria-label="Score range" id="interval" onchange="renderTable()"><option value="2">80% range</option><option value="1">90% range</option><option value="0">Simulated min / max</option></select>
 <select id="sort" aria-label="Order players" onchange="renderTable()"><option value="roster">By lineup</option><option value="mean">Highest projection</option><option value="ten">Best chance of 10+</option><option value="low">Highest low</option><option value="high">Highest high</option></select></div></div>
-<label class="cut">Bust threshold · PPR<input aria-label="Bust threshold" id="bust" type="number" min="0" max="100" value="8" step="0.5"></label><p id="modeDescription"></p><p id="legend"></p><p><b>10+ PPR</b> is the chance of scoring at least 10. Tap a player for bust risk, higher targets, recent workload and historical accuracy.</p><p id="notice"></p>
+<label class="cut">Bust threshold · PPR<input aria-label="Bust threshold" id="bust" type="number" min="0" max="100" value="8" step="0.5"></label><p id="modeDescription"></p><p><b>Optimized</b> adjusts Current using pregame sportsbook lines and a weight fitted on earlier seasons. A dash means no eligible pregame estimate. This comparison does not change your lineup simulation.</p><p id="legend"></p><p><b>10+ PPR</b> is the chance of scoring at least 10. Tap a player for bust risk, higher targets, recent workload and historical accuracy.</p><p id="notice"></p>
 </div>
-<table aria-label="Full PPR player projections"><thead><tr class="scoreHead"><th>Player</th><th>Sleeper</th><th>Current</th><th>Indep.</th><th class="expected">Forecast</th><th class="wide" id="low">Low</th><th class="wide" id="high">High</th><th class="wide">10+ PPR</th></tr></thead><tbody id="allRows"></tbody></table>
+<table aria-label="Full PPR player projections"><thead><tr class="scoreHead"><th>Player</th><th>Sleeper</th><th>Current<span class="mobileProp">Optim.</span></th><th class="wide">Optimized</th><th>Indep.</th><th class="expected">Forecast</th><th class="wide" id="low">Low</th><th class="wide" id="high">High</th><th class="wide">10+ PPR</th></tr></thead><tbody id="allRows"></tbody></table>
 </section>
 <div id="workshop" hidden><div class="hero"><div><div class="label" id="context">FULL PPR</div><h1 id="headline">Comparing your lineup…</h1><p id="reason"></p></div><div><div class="row"><div><div class="label">Your lineup</div><strong id="total">—</strong></div><div><div class="label">Opponent</div><strong id="opp">—</strong></div><div><div class="label">Win chance</div><strong class="lime" id="win">—</strong></div></div><div class="track"><div id="fill" class="fill"></div></div><p id="diff" style="font-size:13px"></p></div></div>
 <nav id="presets"><small>Quick scenarios</small></nav>
@@ -147,7 +149,7 @@
 </aside>
 <aside><div class="row"><h2>My lineup</h2><small>Sim. PPR</small></div><div id="roster" class="my"></div><button id="restore">Restore Sleeper starters</button><details><summary>Opponent roster</summary><div id="their"></div></details></aside>
 </div></div>
-</div></div><details><summary>Independent vs Sleeper · weekly backtest</summary><div id="bt"></div></details><details id="validation"><summary>Historical results · earlier model versions</summary><article id="scores"></article></details><footer><b id="snapshot"></b> · Refresh the page for roster, weather and injury updates. Live mode locks started games with available stats. Live remaining points use the fraction of regulation time left.<details><summary>How the projections work</summary>
+</div></div><details id="propAudit" hidden><summary>Sportsbook lines vs Sleeper · three seasons</summary><div id="propRows"></div></details><details id="contextReplay"><summary>Enhanced vs existing models · backtest</summary><div id="replayRows"></div></details><details><summary>Independent vs Sleeper · weekly backtest</summary><div id="bt"></div></details><details id="validation"><summary>Historical results · earlier model versions</summary><article id="scores"></article></details><footer><b id="snapshot"></b> · Refresh the page for roster, weather and injury updates. Live mode locks started games with available stats. Live remaining points use the fraction of regulation time left.<details><summary>How the projections work</summary>
 <p class="note">Full PPR with your league’s custom scoring. Game events draws drives, plays and opportunities, then scores the simulated stat lines. All models use NWS kickoff forecasts when available. Injury tags come from Sleeper. RBs with expanded roles get less historical weight. Prior rushing and receiving errors are shrunk toward zero. Goal-line share uses recent carries inside the five. In the current model, weekly Sleeper projections are blended with ridge regression trained on earlier seasons of snaps, catches, carries, targets, pass attempts and fantasy points. The model adjusts for opponent points allowed by position and market totals. By default 60% of lost carries and 45% of lost targets are shared by projected teammates. The current model caps the effect at +10 points. Missing QB volume reduces receiver projections. These assumptions are adjustable, not medical predictions.</p>
 <p class="note">Each comparison uses the same <span id="drawCount"></span> seeded draws. The opponent can replace inactive players, using historical lineup efficiency. Your selected players stay fixed so you can compare specific choices. A confirmed absence needs a manual swap. Simulated win rates have at most <span id="maxSE"></span> percentage points of sampling error (one standard error). Real forecast uncertainty is larger.</p>
 <p class="note">Previous model. On 64 actual 2025 matchups Brier score was 0.216 versus 0.225 for prior points for. The synthetic 2024 comparison favored prior points for. Historical tags were unavailable, so injury transfers remain unvalidated. Schedule times are Eastern.</p></details></footer>
@@ -247,13 +249,14 @@ function renderTrack(){
  const mae=scored.length?scored.reduce((a,x)=>a+x.errors[k],0)/scored.length:null
  return '<div>'+label+'<strong>'+fmt(mae)+'</strong>'+scored.filter(x=>x.best.includes(k)).length+' closest</div>'
  }).join('')
+ const enhancedRows=rows.filter(x=>x.enhancedError!=null)
  const games=rows.map(x=>{
  const saved=x.saved?(x.locked?'Locked ':'Saved ')+stamp(x.saved):'No pregame snapshot'
  const status=x.best?x.best.map(k=>models[k]).join(' / '):!x.saved?'Missed kickoff':x.sleeper==null?'No Sleeper line':x.final?'No confirmed stats':x.locked?'Awaiting final':'Pregame'
  const cell=(k,label)=>'<div class="'+(x.best?.includes(k)?'winner':k==='actual'?'actual':'')+'"><span>'+label+'</span>'+fmt(x[k])+'</div>'
- return '<div class="logRow"><b>'+esc(x.name)+' · '+esc(x.team)+'<span>W'+x.week+' · '+(x.starter?'Starter':'Bench')+' · '+stamp(x.kick)+'</span><span>'+saved+'</span></b>'+cell('sleeper','Sleeper')+cell('current','Current')+cell('independent','Indep.')+cell('actual','Actual')+'<div><span>'+(x.best?'Closest':'Status')+'</span>'+esc(status)+'</div></div>'
+ return '<div class="logRow"><b>'+esc(x.name)+' · '+esc(x.team)+'<span>W'+x.week+' · '+(x.starter?'Starter':'Bench')+' · '+stamp(x.kick)+'</span><span>'+saved+'</span>'+(x.optimized!=null?'<span>Optimized '+fmt(x.optimized)+' · Error '+fmt(x.optimizedError)+'</span>':'')+(x.enhanced!=null?'<span>Enhanced '+fmt(x.enhanced)+' · Error '+fmt(x.enhancedError)+'</span>':'')+'</b>'+cell('sleeper','Sleeper')+cell('current','Current')+cell('independent','Indep.')+cell('actual','Actual')+'<div><span>'+(x.best?'Closest':'Status')+'</span>'+esc(status)+'</div></div>'
  }).join('')
- target.innerHTML='<p class="note">Last check '+stamp(list[0].checked)+' · '+rows.filter(x=>x.saved).length+' saved · '+scored.length+' scored</p><b>Average absolute error · PPR</b><div id="accStats">'+stats+'</div><p class="note">Lower is better. Only final games with confirmed participation and all three forecasts count. Ties credit each closest model. Calculations use unrounded forecasts.</p><p class="note">The latest default forecast before kickoff locks automatically. Custom scenarios and live points never change it. Final scores can update with stat corrections.</p>'+games
+ target.innerHTML='<p class="note">Last check '+stamp(list[0].checked)+' · '+rows.filter(x=>x.saved).length+' saved · '+scored.length+' scored</p><b>Average absolute error · PPR</b><div id="accStats">'+stats+'</div>'+(enhancedRows.length?'<p>Enhanced · '+fmt(enhancedRows.reduce((a,x)=>a+x.enhancedError,0)/enhancedRows.length)+' PPR mean absolute error across '+enhancedRows.length+' saved cases. Closest counts cover the original three models.</p>':'')+'<p class="note">Lower is better. Only final games with confirmed participation and all three forecasts count. Ties credit each closest model. Calculations use unrounded forecasts.</p><p class="note">The latest default forecast before kickoff locks automatically. Custom scenarios and live points never change it. Final scores can update with stat corrections.</p>'+games
 }
 function showLab(active){
  $('accuracy').hidden=true;$('scenarioView').hidden=false;$('trackTab').setAttribute('aria-pressed',false)
@@ -269,7 +272,25 @@ function toggleRow(i){
 function math(i,x){
  const d=p[i],n=v=>v.toFixed(2),signed=v=>(v>0.005?'+':'')+n(Math.abs(v)<.005?0:v)
  const line=(k,v)=>'<div class="line"><span>'+k+'</span><b>'+v+'</b></div>'
- const extra=modelDetail(i,x,line)
+ const ref=x.reference
+ const tip=ref?.range?'<p><b>Adjusted 80% range · '+f(ref.range[0])+' to '+f(ref.range[1])+' PPR</b> · The historical range covered 80.9% of active scores after adjustment, up from 77.4%. The table shows the simulation range.</p>':ref?.typical!=null?'<p><b>Typical score · '+f(ref.typical)+' PPR</b> · '+(r.engine==='events'?'Uses 75% Game events and 25% weekly Sleeper, then adjusts for position.':'Adjusted for typical misses at this position.')+' This reduced average absolute error in active-player replays but increased some large misses. The simulation mean still drives lineup decisions.</p>':''
+ const extra=tip+modelDetail(i,x,line)
+ if(r.engine==='enhanced'){
+  const c=d.context,a=x.context
+  if(!c||!a)return '<p>Missing context · using Current</p>'+extra+probabilities(x)
+  const v=c.features,pc=k=>v[k]==null?'—':pct(v[k]),num=k=>v[k]==null?'—':n(v[k])
+  const groups={market:'Market',route:'Receiving role',injury:'Injury history',coverage:'Defense and line',script:'Pace and script'}
+  return '<article class="indInfo"><div><h3>Enhanced · '+n(x.mean)+' PPR</h3><p>Target share over five games '+pc('route_target_share_5')+' · '+(v.route_observed_share_5==null?'Snap share proxy ':'Charted route share ')+pc('route_snap_share_5')+' · Prior season pass snaps '+pc('route_pass_snap_prior_season')+'</p>'+
+  '<p>Coverage example '+esc(c.defender||'—')+' · '+num('coverage_primary_ypt')+' yards per target. Front example '+esc(c.rusher||'—')+'. Recent personnel only. Assignments are uncertain.</p>'+
+  '<p>Line continuity '+pc('coverage_line_continuity')+' · Opponent QB hits per dropback '+pc('coverage_opponent_hit_rate')+'</p>'+
+  '<p>Previous practice report · '+(v.injury_previous_dnp?'Did not practice':v.injury_previous_limited?'Limited':'No DNP or limited flag available')+' · Same-week report '+(v.injury_current_known?'available':'unverified or missing')+'</p>'+
+  '<p>Pass rate '+pc('script_pass_rate')+' · Trailing '+pc('script_trailing_pass_rate')+' · Script multiplier SD '+pct(a.scriptSd)+'</p>'+
+  '<p>Implied team points '+num('market_team_total')+' · '+(v.market_delta==null?'No verified sportsbook props':v.market_books+' sportsbook(s) · '+signed(v.market_delta)+' PPR from props')+'</p>'+
+  (x.optimized!=null?'<p>Optimized · '+n(x.optimized)+' PPR. The fitted weight applies to the capped difference in yards and receptions, scaled by availability and workload. Enhanced uses 25% plus its other adjustments.</p>':'')+
+  (c.local!=null?'<p>Local NFL average · '+n(c.local)+' PPR across '+c.gamesUsed+' weighted games'+(c.localMarket!=null?' · Replacing covered stats with lines gives '+n(c.localMarket)+' PPR':'')+'. These estimates assume the player appears and exclude Sleeper projections.</p>':'')+
+  '</div><div><h3>Pregame changes · PPR</h3>'+
+  Object.entries(groups).map(([k,label])=>line(label,signed(c.terms[k]))).join('')+line('Capped total',signed(a.shift))+line('Optional Sleeper Picks',signed(a.liveMarket))+line('Workload already in Current',signed(a.transfer))+'<p>Availability, early exits and live scoring can change the final impact.</p></div></article>'+probabilities(x)+extra
+ }
  if(s.live&&r.pulse.live[i]||r.engine==='independent')return extra+probabilities(x)+'<p>Selected outcome · '+f(x.mean)+' PPR · 10th to 90th percentile '+f(x.bounds[2])+' to '+f(x.bounds[4])+'.</p>'
  if(r.engine==='events')return extra+breakdown(i,x,line)
  const w=(s.usage_weight??m.defaults.usage_weight)*d.history_factor
@@ -291,11 +312,12 @@ function renderTable(){
  const data=r.forecasts,side=$('side').value
  function row(i){
  const x=data[i],d=p[i],open=i===expanded,opp=esc(d.match.split(' · ')[0])
+ const optScore=x.optimized==null?'—':f(x.optimized)
  const local=x.independent,g=r.pulse.live[i],tags=[d.tag,local.lift>0?'Role +'+f(local.lift):'',local.linemen.length?'OL injury':'',g?f(g.points)+' PPR earned':''].filter(Boolean)
  const when=esc(d.match.split(' · ')[1]||'Bye')
- return '<tr class="scoreRow"><td><button type="button" id="row'+i+'" class="person" aria-expanded="'+open+'" onclick="toggleRow(this.id.slice(3))"><b aria-hidden="true">'+(open?'−':'+')+'</b><span><strong>'+name(i)+'</strong>'+esc(d.pos+' · '+d.team)+' '+opp+'<span class="keyTag">'+(g?esc(g.clock):when)+'</span><em>'+esc(tags.join(' · '))+'</em></span></button></td><td>'+(d.sleeper==null?'—':f(d.sleeper))+'</td><td>'+f(x.benchmark)+'</td><td>'+f(local.ppr)+'</td><td class="expected">'+f(x.mean)+'</td><td class="wide">'+f(x.bounds[k])+'</td><td class="wide">'+f(x.bounds[6-k])+'</td><td class="wide">'+pct(x.ten)+'</td></tr>'+(open?'<tr class="calc"><td colspan="8">'+math(i,x)+'</td></tr>':'')
+ return '<tr class="scoreRow"><td><button type="button" id="row'+i+'" class="person" aria-expanded="'+open+'" onclick="toggleRow(this.id.slice(3))"><b aria-hidden="true">'+(open?'−':'+')+'</b><span><strong>'+name(i)+'</strong>'+esc(d.pos+' · '+d.team)+' '+opp+'<span class="keyTag">'+(g?esc(g.clock):when)+'</span><em>'+esc(tags.join(' · '))+'</em></span></button></td><td>'+(d.sleeper==null?'—':f(d.sleeper))+'</td><td>'+f(x.benchmark)+'<span class="mobileProp">'+optScore+'</span></td><td class="wide">'+optScore+'</td><td>'+f(local.ppr)+'</td><td class="expected">'+f(x.mean)+'</td><td class="wide">'+f(x.bounds[k])+'</td><td class="wide">'+f(x.bounds[6-k])+'</td><td class="wide">'+pct(x.ten)+'</td></tr>'+(open?'<tr class="calc"><td colspan="9">'+math(i,x)+'</td></tr>':'')
  }
- const group=(t,l)=>'<tr class="group"><th colspan="8">'+t+' · '+l.length+'</th></tr>'+l.map(row).join('')
+ const group=(t,l)=>'<tr class="group"><th colspan="9">'+t+' · '+l.length+'</th></tr>'+l.map(row).join('')
  const score=i=>key=='low'?data[i].bounds[k]:key=='high'?data[i].bounds[6-k]:data[i][key]
  const ordered=l=>[...l].sort((a,b)=>score(b)-score(a))
  const extras=(m.extras||[]).filter(i=>!s.lineup.includes(i))
@@ -305,15 +327,15 @@ function renderTable(){
 
 function engine(key){
  s.engine=key
- for(let k of ['benchmark','independent','events'])$(k).setAttribute('aria-pressed',key===k)
- $('engineInfo').textContent=key==='independent'?'Experimental · Local NFL data and historical errors. No Sleeper fantasy forecast. Live injuries, props and weather are outside the backtest.':key==='events'?'Experimental · Simulates plays, touches, yards and scores.':'Default · Uses projected PPR and historical error. New adjustments are provisional.'
+ for(let k of ['benchmark','independent','events','enhanced'])$(k).setAttribute('aria-pressed',key===k)
+ $('engineInfo').textContent=key==='enhanced'?'Experimental · Current plus market, workload, practice, matchup and game script. Tap a player for the point changes.':key==='independent'?'Experimental · Local NFL data and historical errors. No Sleeper fantasy forecast. Live injuries, props and weather are outside the backtest.':key==='events'?'Experimental · Simulates plays, touches, yards and scores.':'Default · Uses projected PPR and historical error. New adjustments are provisional.'
  controls();run()
 }
 function environment(){
  let i=$('who').value,d=p[i],ok=d.teamCode
  $('contextInputs').hidden=!ok
  if(!ok)return
- const type=s.engine==='benchmark'?null:d.pos==='RB'?'carries':['WR','TE'].includes(d.pos)?'targets':null
+ const type=['benchmark','enhanced'].includes(s.engine)?null:d.pos==='RB'?'carries':['WR','TE'].includes(d.pos)?'targets':null
  $('contextInputs').innerHTML='<label>Game wind · mph<input id="wind" type="number" min="0" max="100" placeholder="Auto" value="'+(s.wind[d.teamCode]??'')+'"></label>'+
  (type?'<label>Expected '+type+'<input id="prop" type="number" min="0" step="0.5" max="50" placeholder="Auto" value="'+(s.props[i]??'')+'"></label>':'')+
  '<p class="note">Optional scenario inputs for rostered players. Wind applies to both teams. Manual volume gets 35% weight. The optional 25% market blend affects Independent only. Wind replaces forecast wind and gusts. Clear to restore.</p>'
@@ -372,7 +394,7 @@ function updates(){
  $('updated').textContent=(feed.stale.length?'Update failed for '+feed.stale.join(', ')+'. Showing last available data. ':'')+'Scores checked '+fmtTime(feed.liveAt)+' · Props checked '+fmtTime(feed.propsAt)
  $('live').checked=s.live
  $('markets').checked=s.prop_weight>0
- $('modeName').textContent={benchmark:'Current',independent:'Independent',events:'Game events'}[r.engine]
+ $('modeName').textContent={benchmark:'Current',independent:'Independent',events:'Game events',enhanced:'Enhanced'}[r.engine]
  $('modeDescription').textContent='Sleeper uses refreshed projections. Current uses the weekly baseline plus scenario adjustments. Independent uses local NFL history. The highlighted '+$('modeName').textContent+' result drives the range, odds and lineup.'+(s.live?' Once a game starts, it includes recorded PPR plus estimated remaining production.':' Live scoring is off.')
 }
 function modelDetail(i,x,line){
@@ -387,6 +409,23 @@ function modelDetail(i,x,line){
  '</div><div>'+line('Local model before calibration',f(a.mean-a.bias))+line('Weekly error correction',sg(a.bias))+line('Replacement workload',sg(a.lift))+line('Line injuries',sg(a.line))+line('Market or manual adjustment',sg(a.prop))+line('Weather multiplier',f(a.weather*100)+'%')+line('Independent full game',f(a.ppr))+'<p>Includes availability and simulated variation. Replacement estimates use '+m.replacement.n+' prior cases. Compare with the backtest below.</p></div></article>'
 }
 function backtest(){
+ if(m.propAudit){
+  $('propAudit').hidden=false
+  const a=m.propAudit
+  const show=(label,v)=>'<div class="btrow"><b>'+label+' ('+v.n+')</b><span>'+v.sleeper.toFixed(3)+'</span><span>'+v.current.toFixed(3)+'</span><span>'+v.current_props.toFixed(3)+'</span></div>'
+  const trial=a.walk?.[m.season]
+  $('propRows').innerHTML='<p>Full-PPR mean absolute error. Lower is better. Current + lines adds 25% of the capped difference between market lines and Sleeper component estimates. Separate test of active QBs, RBs, WRs and TEs through Week 17 in 2024–25 and Week 15 in 2026.</p><div class="btrow"><b>Sample (games)</b><b>Sleeper</b><b>Current</b><b>+ lines</b></div>'+
+  Object.entries(a.combined).map(([y,v])=>show(y==='pooled'?'Matched':y,v)).join('')+show('All eligible',a.all.pooled)+show('Dated',a.dated.pooled)+show('Capture time',a.captured.pooled)+
+  (trial?'<p>Experimental weight from earlier seasons · '+pct(trial.weight)+' of the capped difference. Matched '+m.season+' error was '+trial.vs_sleeper.mae.toFixed(3)+' PPR vs '+trial.vs_sleeper.mae0.toFixed(3)+' for Sleeper. This minimizes average absolute error and can increase large misses.</p>':'')+
+  '<p>Matched includes untimed Hard Rock closes from <a href="https://nfl.gamedayanalytics.net/prop-finder?mode=closing">GameDay Analytics</a>. Dated allows pregame Git snapshots. Capture time requires original timestamps. Each row compares the same players. Coverage favors recurring starters.</p><p>On matched games, the local weighted NFL average missed by '+a.combined.pooled.local.toFixed(3)+' PPR and replacing available components with lines brought the error to '+a.combined.pooled.local_props.toFixed(3)+'. Source samples include <a href="https://sportsdatahq.com/data-packages">SportsDataHQ</a>.</p>'
+ }
+ const tests=m.contextTest||[]
+ $('enhanced').hidden=$('contextReplay').hidden=!tests.length
+ $('replayRows').innerHTML='<p>Mean absolute error in full PPR. Lower is better. Each season uses coefficients fitted on earlier seasons. Only matched active player-games with Sleeper projections of at least 4 PPR count. These historical replays exclude live changes.</p>'+
+ tests.map(row=>{const t={...row,models:row.simModels||row.models};return '<h3>'+t.year+' · '+t.n+' games across '+t.weeks+' weeks</h3>'+
+ Object.entries({current:'Current',sleeper:'Sleeper',event:'Game events',independent:'Independent',enhanced:'Enhanced'}).map(([k,name])=>'<div class="line"><span>'+name+'</span><b>'+(k==='enhanced'?t.models.current.mae:t.models[k].mae0).toFixed(3)+'</b></div>').join('')+
+ '<p>95% interval for error reduction vs Current · '+t.models.current.ci.join('% to ')+'%. Verified same-week reports '+t.inputs.current_report+' · Coverage examples '+t.inputs.unit+' · Sportsbook matches '+t.inputs.books+'.</p>'+(t.simulation?'<p>100,000 draws per player for Current and Enhanced. Actual scores inside the 80% range · '+pct(t.simulation.base_coverage)+' → '+pct(t.simulation.change_coverage)+'. Average range width · '+t.simulation.base_width.toFixed(2)+' → '+t.simulation.change_width.toFixed(2)+' PPR.</p>':'')}).join('')+
+ '<p>No reliable overall gain. Route counts use snap proxies where charting is missing. Game line timestamps are uncertain. Prop snapshots include captured lines and pregame Git commits. Commit times can differ from the original quote. No continuous sportsbook feed.</p><p>Additional snapshots from <a href="https://github.com/mackman08/nfl-prop-data">nfl-prop-data</a> and <a href="https://endzoneapi.com/data/player-props">EndzoneAPI</a>. Normalized opening and closing quotes from <a href="https://huggingface.co/datasets/propline/graded-player-props-sample">PropLine (prop-line.com)</a> · CC BY 4.0. Pass participation from FTN via nflverse · CC BY-SA 4.0. Personnel data from PFR via nflverse.</p>'
  const v=m.backtest
  $('bt').innerHTML='<p>Average absolute error in full PPR. Lower is better. Each week used earlier results for training. '+m.n.toLocaleString('en-US')+' draws per matched game. The central 80% interval covered '+pct(v.all.coverage)+' of actual scores. Matched active rostered player-games with a Sleeper projection.</p><div class="btrow"><b>Sample</b><b>Games</b><b>Local</b><b>Sleeper</b></div>'+
  ['all','2025','2026','QB','RB','WR','TE','K','DEF'].filter(k=>v[k]).map(k=>'<div class="btrow"><b>'+esc(k.toUpperCase())+'</b><span>'+v[k].n+'</span><span>'+v[k].independent.toFixed(2)+'</span><span>'+v[k].sleeper.toFixed(2)+'</span></div>').join('')+

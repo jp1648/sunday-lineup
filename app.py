@@ -23,6 +23,8 @@ from sim import standings
 from usage import changes
 from independent import model_data, sample as sample_independent, apply_live
 from pulse import Pulse, latest_rosters
+from interval_lab import reference
+import enhanced
 
 
 class Lab:
@@ -38,6 +40,11 @@ class Lab:
         )
         other = match["t1"] + match["t2"] - me
         self.artifact = model_data()
+        self.enhanced = enhanced.load()
+        ref = D / "precision.json"
+        self.precision = json.loads(ref.read_text()) if ref.exists() else {}
+        if (self.precision.get("season"), self.precision.get("week")) != (y, w):
+            self.precision = {}
         self.rosters = rosters
         source = "Saved roster"
         if rosters:
@@ -124,6 +131,7 @@ class Lab:
                 localEligible=i not in self.reserve
                 and m.teams[j] in self.artifact_teams,
                 recent=profile(y, w, i),
+                context=self.enhanced.get("players", {}).get(i),
                 teamCode=m.teams[j],
                 opp=m.opps[j],
             )
@@ -135,6 +143,8 @@ class Lab:
             "rosterSource": source,
             "validation": history()[0],
             "backtest": self.artifact["metrics"],
+            "contextTest": self.enhanced.get("metrics", []),
+            "propAudit": json.loads((D/"prop-audit.json").read_text()) if (D/"prop-audit.json").exists() else None,
             "replacement": self.artifact["rb"],
             "ids": self.ids,
             "star": self.star,
@@ -197,7 +207,7 @@ class Lab:
             * np.where(hit, self.fraction, 1)
         )
         engine = params.get("engine", "benchmark")
-        if engine not in ("benchmark", "events", "independent"):
+        if engine not in ("benchmark", "events", "independent", "enhanced"):
             raise ValueError("Unknown projection engine")
         threshold = float(params.get("bust", 8))
         if not 0 <= threshold <= 100:
@@ -223,9 +233,36 @@ class Lab:
             m.report,
             P,
         )
-        if projections_only:
-            return {i: {"benchmark": float(baseline[j]), "independent": info[i]}
-                    for j, i in enumerate(m.ids)}
+        trial = (self.meta.get("propAudit") or {}).get("walk", {}).get(str(C["season"]))
+        optimized = {}
+        if trial:
+            for j, i in enumerate(m.ids):
+                f = self.enhanced.get("players", {}).get(i, {}).get("features", {})
+                # The fitted correction only covers yards and receptions.
+                if i in pulse["live"] or "market_delta" not in f:
+                    continue
+                if "market_rushing_attempts" in f and "market_rushing_yards" not in f:
+                    continue
+                shift = 4 * trial["weight"] * f["market_delta"]
+                optimized[i] = float(baseline[j] + shift * volume[:, j].mean())
+        context_info = {}
+        if engine == "enhanced" or projections_only:
+            if engine == "enhanced" and not self.enhanced:
+                raise ValueError("No context data for this week")
+            adjusted_draws, context_info = enhanced.simulate(
+                self.enhanced, m, pts, volume, delta, pulse["props"], settings["prop_weight"]
+            )
+            if projections_only:
+                return {i: {"benchmark": float(baseline[j]), "independent": info[i],
+                            "enhanced": float(adjusted_draws[:,j].mean()/100) if i in context_info else None,
+                            "optimized": optimized.get(i),
+                            "marketLines": pulse["props"].get(i,{}),
+                            "practice": self.meta["players"][i].get("practice"),
+                            "status": self.meta["players"][i].get("tag")}
+                        for j, i in enumerate(m.ids)}
+            pts = adjusted_draws
+            mu = mu + volume * np.array([context_info.get(i,{}).get("shift",0)
+                                        + context_info.get(i,{}).get("liveMarket",0) for i in m.ids])
         if engine == "independent":
             pts = independent
             mu = expected
@@ -294,6 +331,9 @@ class Lab:
         # Attribute the change in expected points at each stage of the same draws.
         blend = m.forecast(0, settings["usage_weight"], 0)
         market = m.forecast(settings["market_weight"], settings["usage_weight"], 0)
+        standard = (
+            not custom and not wind and not props and settings == self.meta["defaults"]
+        )
         forecasts = {}
         for j, i in enumerate(m.ids):
             draws = pts[:, j] / 100
@@ -319,11 +359,16 @@ class Lab:
                 }
             forecasts[i] = {
                 "bounds": bounds,
+                "reference": reference(engine, m.pos[j], avg, bounds, m.info[j]["base"], self.precision)
+                if standard and i not in pulse["live"] and np.all(volume[:,j] == 1)
+                else None,
                 "independent": info[i],
                 "benchmark": float(baseline[j]),
+                "optimized": optimized.get(i),
                 "details": details,
+                "context": context_info.get(i),
                 "replay": reliability(engine, m.pos[j], avg, bounds)
-                if engine != "independent" and i not in live and np.any(volume[:, j])
+                if engine in ("benchmark","events") and i not in live and np.any(volume[:, j])
                 else None,
                 "fifteen": float(np.mean(draws >= 15)),
                 "twenty": float(np.mean(draws >= 20)),

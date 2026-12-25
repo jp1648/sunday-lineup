@@ -124,6 +124,23 @@ def train(seed, w):
         raise ValueError("Missing injury feed")
     from train_sunday import refresh_model
     refresh_model()
+    import matchup_lab, enhanced
+    for filename,url in [
+        (f"injuries-{YEAR}.parquet", NFL+f"injuries/injuries_{YEAR}.parquet"),
+        (f"snap_counts_{YEAR}.parquet", NFL+f"snap_counts/snap_counts_{YEAR}.parquet"),
+        (f"advstats_week_def_{YEAR}.parquet", NFL+f"pfr_advstats/advstats_week_def_{YEAR}.parquet"),
+    ]:
+        temp=filename+".tmp"
+        try:
+            download((temp,url))
+            with duckdb.connect() as db:
+                count=db.execute("SELECT count(*) FROM read_parquet(?) WHERE season=?",[str(D/temp),YEAR]).fetchone()[0]
+            if count:
+                (D/temp).replace(D/filename)
+        except (requests.RequestException,duckdb.Error):
+            print("Retaining earlier context",filename)
+    matchup_lab.build_year(YEAR)
+    enhanced.build()
     from app import Lab, refresh_projections
     from pulse import latest_rosters
     if not refresh_projections():
@@ -131,7 +148,7 @@ def train(seed, w):
     lab = Lab(rosters=latest_rosters())
     if lab.meta["rosterSource"] != "Sleeper roster" or lab.n != 100000:
         raise ValueError("Roster or simulation mismatch")
-    for engine in ("benchmark", "independent", "events"):
+    for engine in ("benchmark", "independent", "events","enhanced"):
         result = lab.run({"engine":engine,"live":False})
         json.dumps(result, allow_nan=False)
         if set(result["forecasts"]) != set(lab.m.ids):

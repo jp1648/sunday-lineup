@@ -2,6 +2,8 @@
 
 This Python project uses a 2026 Week 16 full-PPR example. It reads the posted brackets and simulates the semifinal and championship weeks, including placement games. It does not edit Sleeper. The regular season and quarterfinals have finished. It cannot simulate an arbitrary preseason or another bracket format.
 
+See [sportsbook and NFL database backtests](PROPS.md), [Enhanced forecasts and backtests](ENHANCED.md) for the optional model and [forecast precision](PRECISION.md) for supplementary player estimates.
+
 ## Simulation size
 
 The app and postseason runner use `simulations` in config.toml, currently 100,000 per engine per scenario. Restart or redeploy after changes. Tests and historical replays have separate sample sizes. The app uses a fixed seed for repeatable comparisons with the same inputs. A win probability p estimated from N draws has Monte Carlo standard error sqrt(p × (1 − p) / N). The maximum at 100,000 is 0.158 percentage points. This measures simulation noise only. Earlier saved results keep their original draw counts.

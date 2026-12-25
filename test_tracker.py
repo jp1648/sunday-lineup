@@ -31,6 +31,18 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(self.row()["current"], 15)
         self.assertTrue(self.row()["locked"])
 
+    def test_enhanced_freezes_and_scores_separately(self):
+        self.f["1"].update(enhanced=12.5, optimized=11.5, practice="Limited")
+        self.save(self.early)
+        self.f["1"]["enhanced"] = 99
+        self.save(self.kick)
+        self.schedule["SEA"].update(pre=False, final=True)
+        settle(self.card, self.schedule, {"1": {"gp": 1, "rec": 3}}, self.kick)
+        self.assertEqual(self.row()["optimizedError"], 8.5)
+        self.assertEqual(self.row()["enhancedError"], 9.5)
+        self.assertEqual(self.row()["practice"], "Limited")
+        self.assertEqual(len(self.row()["errors"]), 3)
+
     def test_already_underway(self):
         self.schedule["SEA"]["pre"] = False
         self.save(self.early)
@@ -86,5 +98,6 @@ class TrackerTests(unittest.TestCase):
         capture = lab.run({"live": False}, projections_only=True)
         display = lab.run({})["forecasts"]
         for i, v in capture.items():
+            self.assertEqual(display[i]["optimized"], v["optimized"])
             self.assertEqual(display[i]["benchmark"], v["benchmark"])
             self.assertEqual(display[i]["independent"]["ppr"], v["independent"]["ppr"])

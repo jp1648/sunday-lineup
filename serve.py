@@ -35,6 +35,7 @@ class Sunday:
             releases.install(payload, week, folder)
             os.environ["SIM_DATA"] = str(folder)
             for mod in ("app","data","model","events","usage","independent","opportunities",
+                        "enhanced","unit_lab","script_lab","stat_props","market_lab","matchup_lab","interval_lab",
                         "feeds","lineup","pulse","sim","reliability","validation","tracker"):
                 sys.modules.pop(mod, None)
             importlib.import_module("data").C["week"] = week

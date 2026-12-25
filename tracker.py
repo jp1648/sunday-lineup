@@ -93,6 +93,9 @@ def freeze(card, schedule, roster, forecasts, now):
             f = forecasts[i]
             row.update(saved=now.isoformat(), sleeper=d["sleeper"],
                        current=f["benchmark"], independent=f["independent"]["ppr"])
+            for key in ("enhanced","optimized","marketLines","practice","status"):
+                if f.get(key) is not None:
+                    row[key]=f[key]
             rows[i] = row
         elif not old:
             rows[i] = row
@@ -108,7 +111,7 @@ def settle(card, schedule, stats, now):
             row["locked"] = True
             row["kick"] = g["kick"]
             if row.get("saved") and datetime.fromisoformat(row["saved"]) >= kick:
-                for key in (*MODELS, "saved"):
+                for key in (*MODELS, "saved","enhanced","optimized","marketLines","practice","status"):
                     row.pop(key, None)
         if not g["final"]:
             continue
@@ -125,6 +128,10 @@ def report(card, now):
         v["locked"] = bool(v.get("locked") or now >= datetime.fromisoformat(v["kick"]))
         if all(v.get(k) is not None for k in (*MODELS, "actual")) and v.get("saved"):
             errors = {k: round(abs(v[k] - v["actual"]), 6) for k in MODELS}
+            if v.get("optimized") is not None:
+                v["optimizedError"] = round(abs(v["optimized"] - v["actual"]), 6)
+            if v.get("enhanced") is not None:
+                v["enhancedError"] = round(abs(v["enhanced"] - v["actual"]),6)
             v["errors"] = errors
             v["best"] = [k for k in MODELS if errors[k] == min(errors.values())]
         rows.append(v)
@@ -148,7 +155,7 @@ def capture():
             continue
         roster[i] = dict(lab.meta["players"][i], side="mine" if i in lab.ids else "opp",
                          starter=i in lab.star or i in lab.their_star)
-    return roster, lab.run({"live": False}, projections_only=True)
+    return roster, lab.run({"live": False}, online=True, projections_only=True)
 
 
 def tick():

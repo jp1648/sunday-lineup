@@ -50,7 +50,7 @@ def key(w):
 def files(w):
     names = {"players.csv", "current.parquet", "lines.csv", "independent.json",
              f"{YEAR}.csv", f"pbp-{YEAR}.parquet", f"context-{YEAR}-{w}.json",
-             "training.json"}
+             "training.json", "enhanced.json"}
     for week in range(BASE, w):
         names.add(f"{YEAR}-{week}-stats.csv")
     for week in range(BASE+1, w+1):

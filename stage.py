@@ -13,8 +13,10 @@ def stage():
     out = Path(tempfile.mkdtemp(prefix="cloud-", dir=D))
     target = out / "snapshot"
     target.mkdir()
-    for name in "Dockerfile config.toml index.html independent.py pulse.py tracker.py trainer.py train_sunday.py releases.py serve.py app.py model.py feeds.py usage.py lineup.py data.py events.py sim.py validation.py reliability.py opportunities.py".split():
+    for name in "Dockerfile config.toml index.html independent.py interval_lab.py enhanced.py unit_lab.py matchup_lab.py market_lab.py script_lab.py stat_props.py pulse.py tracker.py trainer.py train_sunday.py releases.py serve.py app.py model.py feeds.py usage.py lineup.py data.py events.py sim.py validation.py reliability.py opportunities.py".split():
         shutil.copyfile(src / name, out / name)
+    if (D / "precision.json").exists():
+        shutil.copyfile(D / "precision.json", target / "precision.json")
     packages = ("numpy", "scipy", "requests", "duckdb", "pandas", "tzdata")
     (out / "requirements.txt").write_text(
         "".join(
@@ -25,7 +27,13 @@ def stage():
     )
     (out / ".gcloudignore").write_text(".gcloudignore\n__pycache__/\n*.pyc\n")
     y, w = C["season"], C["week"]
+    for optional in ("market-props.csv","market-props-expanded.csv","prop-audit.json","route_observations.csv"):
+        if (D/optional).exists():
+            shutil.copyfile(D/optional,target/optional)
     for name in [
+        "enhanced.json", "enhanced-fit.json", f"injuries-{y}.parquet",
+        f"advstats_week_def_{y}.parquet", f"snap_counts_{y}.parquet",
+        f"matchup-participation-{y-1}.csv",
         "players.csv",
         "independent.json",
         "current.parquet",
@@ -35,12 +43,12 @@ def stage():
         "thresholds.csv",
         "player_reliability.csv",
         f"context-{y}-{w}.json",
-        f"pbp-{y}.parquet",
+        f"pbp-{y}.parquet", f"pbp-{y-1}.parquet", f"pbp-{y-2}.parquet",
     ]:
         shutil.copyfile(D / name, target / name)
     for name, cols in [
         ("teams", ["roster", "efficiency"]),
-        ("ids", ["gsis_id", "sleeper_id"]),
+        ("ids", ["gsis_id", "sleeper_id","pfr_id"]),
     ]:
         pd.read_csv(D / (name + ".csv"), dtype=str, usecols=cols).to_csv(
             target / (name + ".csv"), index=False
