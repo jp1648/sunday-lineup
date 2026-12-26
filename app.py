@@ -26,6 +26,10 @@ from pulse import Pulse, latest_rosters
 from interval_lab import reference
 import enhanced
 import sleeper_median
+import v3
+import v4
+import v5
+import zlib
 
 
 class Lab:
@@ -147,13 +151,26 @@ class Lab:
                 teamCode=m.teams[j],
                 opp=m.opps[j],
             )
-        import components
+        import components, v2_positions
         self.adjustment = sleeper_median.load()
         self.typical, report = components.live(P, latest_lines or m.projections, m.ids)
+        self.v2_positions = v2_positions.predict(P, latest_lines or m.projections)
+        self.v4_inputs = {}
+        inputs = {}
+        self.v3 = v3.predict(P, latest_lines or m.projections, set(m.ids), decision_inputs=self.v4_inputs, forecast_inputs=inputs)
+        self.v5 = {}
+        for i, r in inputs.items():
+            band = self.v2_positions.get(i, self.typical.get(i, {}).get("v2Range"))
+            if band is not None and self.chance[i]:
+                result = v5.predict(r, band[1], self.v3[i]["v3"], players[i]["splitChanged"])
+                if result:
+                    self.v5[i] = result
         self.meta = {
+            "v5": bool(self.v5),
+            "v3": bool(self.v3),
             "sleeperMedian": self.adjustment,
             "typical": bool(report),
-            "v2": any("v2Range" in v for v in self.typical.values()),
+            "v2": bool(self.v2_positions) or any("v2Range" in v for v in self.typical.values()),
             "typicalReport": report,
             "players": players,
             "updated": m.feed.get("updated"),
@@ -191,6 +208,9 @@ class Lab:
         median = sleeper_median.predict(self.adjustment.get("offsets", {}),
                                         player["pos"], player["sleeper"])
         adjusted = {"sleeperMedian": median} if median is not None else {}
+        if i in self.v2_positions:
+            band = self.v2_positions[i]
+            return {**adjusted, "v2": band[1], "v2Range": band}
         if i not in self.typical:
             return adjusted
         row = self.typical[i]
@@ -198,6 +218,18 @@ class Lab:
             adjusted.update(v2=row["v2Range"][1], v2Range=row["v2Range"])
         return {**adjusted, "typical": row["typical"], "targetRange": row.get("targetRange"),
                 "components": {k:v for k,v in row.items() if k not in ("typical","targetRange","v2Range")}}
+
+    def comparisons(self, i, pulse, independent, current, optimized):
+        row = self.stat_forecast(i, pulse)
+        if i in self.v3 and i not in pulse["live"] and self.chance[i]:
+            row.update(self.v3[i])
+            row.update(self.v5.get(i, {}))
+            row.update(v3.alert(row, self.meta["players"][i]["sleeper"],
+                                independent, current, optimized))
+            decision = v4.decision(self.v4_inputs.get(i), row.get("v2"), independent, optimized)
+            if decision:
+                row["v4"] = decision
+        return row
 
     def run(self, params, online=False, *, projections_only=False):
         m = self.m
@@ -296,7 +328,7 @@ class Lab:
                 )
                 event_means = event_draws.mean(0) / 100
                 del event_draws, event_lines
-                return {i: {**self.stat_forecast(i, pulse), "events": float(event_means[j]), "benchmark": float(baseline[j]), "independent": info[i],
+                return {i: {**self.comparisons(i, pulse, info[i]["ppr"], baseline[j], optimized.get(i)), "events": float(event_means[j]), "benchmark": float(baseline[j]), "independent": info[i],
                             "enhanced": float(adjusted_draws[:,j].mean()/100) if i in context_info else None,
                             "optimized": optimized.get(i),
                             "marketLines": pulse["props"].get(i,{}),
@@ -401,7 +433,7 @@ class Lab:
                     },
                 }
             forecasts[i] = {
-                **self.stat_forecast(i, pulse),
+                **self.comparisons(i, pulse, info[i]["ppr"], baseline[j], optimized.get(i)),
                 "bounds": bounds,
                 "reference": reference(engine, m.pos[j], avg, bounds, m.info[j]["base"], self.precision)
                 if standard and i not in pulse["live"] and np.all(volume[:,j] == 1)
@@ -446,6 +478,16 @@ class Lab:
                 else delta[:, j].mean(),
                 active=(volume[:, j] > 0).mean(),
             )
+        advice = {}
+        eligible = [i for i in options if forecasts[i].get("v4") and i not in pulse["live"]]
+        if standard and len(eligible) >= 2:
+            for i in eligible:
+                j = self.ids.index(i)
+                d = forecasts[i]["v4"]
+                seed = [C["seed"], C["season"], C["week"], zlib.crc32(i.encode())]
+                alt = v4.remap(pts[:, j], volume[:, j], d, seed)
+                advice[i] = dict(teamWin=float(summarize(fixed + alt)["win"]),
+                                 beats={k:v4.chance(d, forecasts[k]["v4"]) for k in eligible if k != i})
         duels = {}
         for i in options:
             a = pts[:, self.ids.index(i)]
@@ -459,7 +501,7 @@ class Lab:
         return {
             "engine": engine,
             "n": self.n,
-            "duels": duels,
+            "duels": duels, "v4Options": advice,
             "pulse": pulse,
             "bust": threshold,
             "forecasts": forecasts,
@@ -482,6 +524,12 @@ def refresh_projections():
                  if v.get("gp") or v.get("pts_ppr") or v.get("pts_std")}
         if len(valid) < 100:
             raise ValueError("Incomplete projections")
+        if os.getenv("K_SERVICE") or os.getenv("CLOUD_RUN_JOB"):
+            try:
+                from free_props import refresh_week
+                refresh_week(P, y, w)
+            except Exception as exc:
+                print("Retaining dated market snapshot", type(exc).__name__)
         latest_lines = valid
         return True
     except Exception as exc:

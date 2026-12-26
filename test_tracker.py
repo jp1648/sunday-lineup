@@ -95,6 +95,21 @@ class TrackerTests(unittest.TestCase):
         for key in ("v2","v2Range","v2Covered","v2Error"):
             self.assertNotIn(key,self.row())
 
+    def test_v3_lock_range_alert_and_workload(self):
+        self.f["1"].update(v3=10, v3Range=[4,10,15], v3Role={"carries":10}, v3Alert={"high":15,"low":9})
+        self.save(self.early)
+        self.f["1"]["v3"]=99
+        self.save(self.kick)
+        self.assertNotIn("v3Error", self.row())
+        self.schedule["SEA"].update(pre=False, final=True)
+        settle(self.card,self.schedule,{"1":{"gp":1,"rec":6,"rush_att":11}},self.kick)
+        self.assertEqual(self.row()["v3Error"],4)
+        self.assertTrue(self.row()["v3Covered"])
+        self.assertEqual(self.row()["v3ActualRole"]["carries"],11)
+        self.assertNotIn("snaps",self.row()["v3ActualRole"])
+        self.card["rows"]["1"]["saved"]=self.kick.isoformat()
+        self.assertFalse(any(k.startswith("v3") for k in self.row()))
+
     def test_already_underway(self):
         self.schedule["SEA"]["pre"] = False
         self.save(self.early)
@@ -155,3 +170,23 @@ class TrackerTests(unittest.TestCase):
             self.assertEqual(display[i]["optimized"], v["optimized"])
             self.assertEqual(display[i]["benchmark"], v["benchmark"])
             self.assertEqual(display[i]["independent"]["ppr"], v["independent"]["ppr"])
+
+class PairTests(unittest.TestCase):
+    def test_earliest_kickoff_wins(self):
+        case=TrackerTests()
+        case.setUp()
+        case.roster["1"]["slot"]="FLEX"
+        case.roster["2"]=dict(case.roster["1"],starter=False,pos="WR",teamCode="BUF")
+        case.schedule["BUF"]=dict(case.schedule["SEA"],kick=(case.kick+timedelta(days=1)).isoformat())
+        case.f["1"].update(v4=dict(rank=12,slope=.15),v2=9)
+        case.f["2"]=dict(case.f["1"],v4=dict(rank=11,slope=.15),v2=10)
+        case.save(case.early)
+        p=case.card["v4Pairs"][0]["p"]
+        case.f["2"]["v4"]=dict(rank=20,slope=.15)
+        case.save(case.kick)
+        self.assertEqual(case.card["v4Pairs"][0]["p"],p)
+        for i,row in case.card["rows"].items():
+            row.update(actual=12-int(i),final=True)
+        result=report(case.card,case.kick+timedelta(days=2))["v4Review"][0]
+        self.assertTrue(result["correct"])
+        self.assertFalse(result["v2Correct"])

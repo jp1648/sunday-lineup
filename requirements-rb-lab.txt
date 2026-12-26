@@ -1,0 +1,2 @@
+-r requirements-v2.txt
+xgboost==3.5.0

@@ -10,13 +10,7 @@ from typical_v2 import fit_model
 from v2_runtime import evaluate, conditions
 
 
-def export():
-    year, week = C["season"], C["week"]
-    data = pd.read_csv(D / "v2-inputs.csv", dtype={"id": str})
-    cfg = json.loads((D / "v2-report.json").read_text())["config"]
-    params = cfg["depth"], cfg["iterations"]
-    train = data[data.season < year]
-    fit = fit_model(train, *params)
+def portable(fit, year, week):
     with tempfile.TemporaryDirectory(dir=D) as tmp:
         file = tmp + "/trees.json"
         fit.save_model(file, format="json")
@@ -44,6 +38,17 @@ def export():
         year=year,
         week=week,
     )
+    return model
+
+
+def export():
+    year, week = C["season"], C["week"]
+    data = pd.read_csv(D / "v2-inputs.csv", dtype={"id": str})
+    cfg = json.loads((D / "v2-report.json").read_text())["config"]
+    params = cfg["depth"], cfg["iterations"]
+    train = data[data.season < year]
+    fit = fit_model(train, *params)
+    model = portable(fit, year, week)
     test = pd.concat([data, pd.read_csv(D / "v2-upcoming.csv")], ignore_index=True)
     # Compare both inference paths on identical inputs. This is not a holdout score.
     native = fit.predict(test[fit.feature_names_], thread_count=4)

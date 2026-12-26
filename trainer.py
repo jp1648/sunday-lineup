@@ -148,8 +148,19 @@ def train(seed, w):
     lab = Lab(rosters=latest_rosters())
     if lab.meta["rosterSource"] != "Sleeper roster" or lab.n != 100000:
         raise ValueError("Roster or simulation mismatch")
-    if not lab.meta.get("v2"):
+    if not any("v2Range" in row for row in lab.typical.values()):
         raise ValueError("Missing V2 projections")
+    from model import P
+    from v2_positions import STATS
+    if {P[i][0] for i in lab.v2_positions} != set(STATS):
+        raise ValueError("Incomplete QB, kicker or defense V2 forecasts")
+    from v3 import artifact
+    if set(artifact()) != set(C["shape"]) or not lab.v3:
+        raise ValueError("Missing V3 forecasts")
+    if not lab.v5:
+        raise ValueError("Missing V5 forecasts")
+    if not lab.v4_inputs:
+        raise ValueError("Missing V4 decisions")
     for engine in ("benchmark", "independent", "events","enhanced"):
         result = lab.run({"engine":engine,"live":False})
         json.dumps(result, allow_nan=False)

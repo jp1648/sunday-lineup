@@ -252,7 +252,7 @@ def best(slots, positions, projections):
     return chosen
 
 
-def lineup_metrics(rows):
+def lineup_metrics(rows, models=None):
     """Keep unmatched starters fixed. Score eligible swaps and jointly optimize covered slots."""
     records = []
     for (y, w), group in rows.groupby(["season", "week"]):
@@ -282,7 +282,7 @@ def lineup_metrics(rows):
             ]
             if not alternatives:
                 continue
-            for model in BASES + ["v2"]:
+            for model in (models or BASES + ["v2"]):
                 values = subset[model].to_numpy()
                 chosen = best(slots, positions, values)
                 correct = [

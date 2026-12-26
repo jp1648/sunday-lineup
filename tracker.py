@@ -10,6 +10,7 @@ from feeds import get
 from lineup import points
 
 UTC = timezone.utc
+EXPERIMENT_FIELDS = ("v5", "v5Range", "v5Parts", "v4", "v3", "v3Range", "v3Role", "v3Alert")
 MODELS = ("sleeper", "current", "independent")
 
 
@@ -93,12 +94,30 @@ def freeze(card, schedule, roster, forecasts, now):
             f = forecasts[i]
             row.update(saved=now.isoformat(), sleeper=d["sleeper"],
                        current=f["benchmark"], independent=f["independent"]["ppr"])
-            for key in ("enhanced","optimized","events","sleeperMedian","typical","v2","v2Range","components","targetRange","marketLines","practice","status"):
+            for key in ("enhanced","optimized","events","sleeperMedian","typical","v2","v2Range",*EXPERIMENT_FIELDS,"components","targetRange","marketLines","practice","status"):
                 if f.get(key) is not None:
                     row[key]=f[key]
             rows[i] = row
         elif not old:
             rows[i] = row
+
+
+    from v4 import chance
+    pairs = [p for p in card.get("v4Pairs", []) if now >= datetime.fromisoformat(p["kick"])]
+    fresh = {i:r for i,r in rows.items() if r.get("saved")==now.isoformat() and r.get("v4")}
+    for i, a in fresh.items():
+        if not a["starter"]:
+            continue
+        slot = roster[i].get("slot",a["pos"])
+        for j,b in fresh.items():
+            if b["starter"] or a["side"] != b["side"] or slot not in ("FLEX", b["pos"]):
+                continue
+            if any({i,j}=={p["a"],p["b"]} for p in pairs):
+                continue
+            kick=min(map(datetime.fromisoformat,[a["kick"],b["kick"]]))
+            pairs.append(dict(a=i,b=j,side=a["side"],saved=now.isoformat(),kick=kick.isoformat(),
+                              p=chance(a["v4"],b["v4"]),base=a["v2"]>=b["v2"]))
+    card["v4Pairs"]=pairs
 
 
 def settle(card, schedule, stats, now):
@@ -111,7 +130,7 @@ def settle(card, schedule, stats, now):
             row["locked"] = True
             row["kick"] = g["kick"]
             if row.get("saved") and datetime.fromisoformat(row["saved"]) >= kick:
-                for key in (*MODELS, "saved","enhanced","optimized","events","sleeperMedian","typical","v2","v2Range","components","targetRange","marketLines","practice","status"):
+                for key in (*MODELS, "saved","enhanced","optimized","events","sleeperMedian","typical","v2","v2Range",*EXPERIMENT_FIELDS,"components","targetRange","marketLines","practice","status"):
                     row.pop(key, None)
         if not g["final"]:
             continue
@@ -119,6 +138,12 @@ def settle(card, schedule, stats, now):
         line = stats.get(i, {})
         if line.get("gp"):
             row["actual"] = round(points(line, card["rules"]), 2)
+            if row.get("v3Role"):
+                actual_role = {"carries":line.get("rush_att",0), "targets":line.get("rec_tgt",0),
+                    "td":int(line.get("rush_td",0)+line.get("rec_td",0)>0)}
+                if line.get("tm_off_snp"):
+                    actual_role["snaps"] = line.get("off_snp",0)
+                row["v3ActualRole"] = actual_role
             if row.get("components"):
                 row["actualComponents"] = {k:line.get(k, 0) for k in row["components"]}
 
@@ -129,16 +154,27 @@ def report(card, now):
         v = dict(row, playerId=player_id)
         kick = datetime.fromisoformat(v["kick"])
         if not v.get("saved") or datetime.fromisoformat(v["saved"]) >= kick:
-            for field in (*MODELS, "enhanced", "optimized", "events", "sleeperMedian", "typical", "v2", "v2Range", "components", "targetRange", "actualComponents", "saved"):
+            for field in (*MODELS, "enhanced", "optimized", "events", "sleeperMedian", "typical", "v2", "v2Range", *EXPERIMENT_FIELDS, "v3ActualRole", "components", "targetRange", "actualComponents", "saved"):
                 v.pop(field, None)
         if not v.get("final"):
             v.pop("actual", None)
             v.pop("actualComponents", None)
+            v.pop("v3ActualRole",None)
         if v.get("actualComponents") and v.get("components"):
             v["componentErrors"] = {k:round(value - v["actualComponents"][k], 5)
                                     for k,value in v["components"].items()}
         if v.get("sleeperMedian") is not None and v.get("actual") is not None:
             v["sleeperMedianError"] = round(abs(v["sleeperMedian"] - v["actual"]), 6)
+        if v.get("v5") is not None and v.get("actual") is not None:
+            v["v5Error"] = round(abs(v["v5"] - v["actual"]), 6)
+            if v.get("v5Range"):
+                low, _, high = v["v5Range"]
+                v["v5Covered"] = low <= v["actual"] <= high
+        if v.get("v3") is not None and v.get("actual") is not None:
+            v["v3Error"] = round(abs(v["v3"] - v["actual"]), 6)
+            if v.get("v3Range"):
+                low, _, high = v["v3Range"]
+                v["v3Covered"] = low <= v["actual"] <= high
         if v.get("v2") is not None and v.get("actual") is not None:
             v["v2Error"] = round(abs(v["v2"] - v["actual"]), 6)
             if v.get("v2Range"):
@@ -156,7 +192,20 @@ def report(card, now):
             v["errors"] = errors
             v["best"] = [k for k in MODELS if errors[k] == min(errors.values())]
         rows.append(v)
-    return dict(year=card["year"], week=card["week"], checked=card["checked"], rows=rows)
+    by_id = {r["playerId"]:r for r in rows}
+    review=[]
+    for pair in card.get("v4Pairs", []):
+        a,b = (by_id.get(pair[k]) for k in ("a","b"))
+        if not a or not b or not a.get("v4") or not b.get("v4"):
+            continue
+        if datetime.fromisoformat(pair["saved"]) >= min(datetime.fromisoformat(r["kick"]) for r in (a,b,pair)):
+            continue
+        entry=dict(side=pair["side"],p=pair["p"])
+        if a.get("actual") is not None and b.get("actual") is not None and a["actual"]!=b["actual"]:
+            winner=a["actual"]>b["actual"]
+            entry.update(correct=(pair["p"]>=.5)==winner,v2Correct=pair["base"]==winner)
+        review.append(entry)
+    return dict(year=card["year"], week=card["week"], checked=card["checked"], rows=rows,v4Review=review)
 
 
 def capture():
@@ -176,6 +225,9 @@ def capture():
             continue
         roster[i] = dict(lab.meta["players"][i], side="mine" if i in lab.ids else "opp",
                          starter=i in lab.star or i in lab.their_star)
+        starters = lab.star if i in lab.ids else lab.their_star
+        if i in starters:
+            roster[i]["slot"] = C["slots"][starters.index(i)]
     return roster, lab.run({"live": False}, online=True, projections_only=True)
 
 
@@ -202,7 +254,7 @@ def tick():
         elapsed = now - datetime.fromisoformat(previous) if previous else timedelta(days=10)
         # Populate the new model for upcoming games only. Never backfill a kickoff.
         missing_events = active and any(
-            row.get("saved") and row.get("events") is None and not row.get("locked")
+            row.get("saved") and (row.get("events") is None or (row.get("v3") is not None and row.get("v2") is not None and row.get("v5") is None)) and not row.get("locked")
             and board.get(row["team"], {}).get("pre")
             and datetime.fromisoformat(board[row["team"]]["kick"]) > now
             for row in card["rows"].values()

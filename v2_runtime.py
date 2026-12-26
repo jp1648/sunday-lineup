@@ -114,7 +114,8 @@ def evaluate(frame, model):
     scale, bias = model["scale"]
     base = frame.sleeper.to_numpy()[:, None]
     return np.maximum(
-        np.sort(base + np.sqrt(base + 4) * (out * scale + bias), axis=1), -2
+        np.sort(base + np.sqrt(base + 4) * (out * scale + bias), axis=1),
+        model.get("floor", -2),
     )
 
 

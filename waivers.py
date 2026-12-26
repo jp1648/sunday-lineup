@@ -137,6 +137,7 @@ def compare(pool, params, rosters, n=None, online=True):
         return dict(
             **item,
             **result["options"][i],
+            v5=score.get("v5"), v5Range=score.get("v5Range"),
             ten=score["ten"],
             bust=score["bust"],
             optimized=score["optimized"],

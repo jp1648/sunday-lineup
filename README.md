@@ -4,6 +4,10 @@ This Python project uses a 2026 Week 16 full-PPR example. It reads the posted br
 
 See [sportsbook and NFL database backtests](PROPS.md), [Enhanced forecasts and backtests](ENHANCED.md) for the optional model and [forecast precision](PRECISION.md) for supplementary player estimates.
 
+## V5 player board
+
+Search by player or NFL team, filter by position, or choose **Decisions** for eligible starter and backup pairs. V5 is the default conditional PPR estimate. V4 handles head-to-head decisions. The lineup simulator still runs independently. Expand a player for the calculation, role, recent games and scenario details. Accuracy defaults to V5 and compares models only on common scored forecasts. Pregame tracking never fills missing historical predictions with newer estimates. See [V5 evaluation](RESULTS.md#v5-full-ppr-forecast) for the decision to keep separate scoring and start/sit models.
+
 ## Simulation size
 
 The app and postseason runner use `simulations` in config.toml, currently 100,000 per engine per scenario. Restart or redeploy after changes. Tests and historical replays have separate sample sizes. The app uses a fixed seed for repeatable comparisons with the same inputs. A win probability p estimated from N draws has Monte Carlo standard error sqrt(p × (1 − p) / N). The maximum at 100,000 is 0.158 percentage points. This measures simulation noise only. Earlier saved results keep their original draw counts.
@@ -203,6 +207,78 @@ The comparison uses the same active, matched RB/WR/TE sample as Typical. Start/s
 
 Outputs under SIM_DATA include v2-comparison.csv, v2-report.json (interval coverage, paired week bootstrap and selection scores), v2-replay.csv and optionally v2-preview.csv. On 1,308 2026 cases V2 MAE was 5.957 vs 5.963 for Adjusted Sleeper. RMSE was 7.746 vs 7.744, with 869 vs 870 correct eligible comparisons out of 1,296. The 20–80 interval covered 56.7% against a target of 60%. Pooled V2 MAE was 5.9875 vs 5.9777. V2 is experimental in both apps. It does not change simulation results, scenario inputs or lineup rankings.
 
-Run `python typical_v2.py --preview` and then `python export_v2.py` before staging the season image. Export checks numerical parity with CatBoost and writes v2-fit.json and v2-history.csv in SIM_DATA. Cloud Run uses NumPy for inference. The annual fit and years of experience stay fixed for this season. Each week the service adds newly completed games using the active player directory, reads refreshed weekly Enhanced features and recalculates workload from current Sleeper projections. A team change can misattribute the prior week's opponent. The weekly release checks that V2 produces forecasts. Players without weekly context or below four projected PPR receive no V2 estimate.
+Run `python typical_v2.py --preview` and then `python export_v2.py` before staging the season image. Export checks numerical parity with CatBoost and writes v2-fit.json and v2-history.csv in SIM_DATA. Cloud Run uses NumPy for inference. The annual fit and years of experience stay fixed for this season. Each week the service adds newly completed games using the active player directory, reads refreshed weekly Enhanced features and recalculates workload from current Sleeper projections. A team change can misattribute the prior week's opponent. The weekly release checks that V2 produces forecasts. For RB, WR and TE, missing weekly context or a projection below four PPR leaves V2 blank.
 
 The green V2 figure under Forecast is the median. Expand the row to see the central 60% range. The scheduled tracker saves the last pregame estimates for both rosters, excluding extras. In the private accuracy view select Typical V2 to review absolute error and range coverage on confirmed appearances. Score corrections update these metrics. Earlier kickoffs are never backfilled. Guest access excludes the archive.
+
+### V2 for quarterbacks, kickers and defenses
+
+Run `python export_positions.py` alongside the skill-position export before `python stage.py`. It reads weekly Sleeper projections and final stats, the roster and schedule archives, and player_replay.csv in SIM_DATA. The container needs v2-positions.json. The replay CSVs and v2-positions-report.json stay local. A separate CatBoost quantile model for each position uses the league scoring rules and estimates conditional PPR if the player appears. The cloud refreshes inputs weekly and preserves the season fit. The same pregame tracker stores all three quantiles and scores the median and interval after final results. The forecast engine and lineup decisions are unchanged.
+
+- QB uses passing, sacks, interceptions and rushing projections. K uses field goal attempts, distance, makes and extra points. Both require at least four projected PPR.
+- DEF uses sacks, takeaways, yards and points allowed. It requires a projected points-allowed value and a baseline above −4, the scoring floor. Negative outcomes are allowed.
+- Common inputs include home field, rest, implied totals, six previous appearances within the season and six prior opponent weeks with shrinkage. Weekly outcomes are shifted before computing predictors. Historical team assignment uses weekly roster IDs, with unique name and position matching for missing IDs. Later weeks in the deployment use the export directory to associate newly completed games, which may miss roster changes.
+
+The 2025 development replay selected tree depth and count by average quantile loss using 2024 training data. Refitting on both prior seasons gave the following 2026 Weeks 1–15 results for projected players with confirmed appearances. Historical line and projection timestamps are incomplete, so these are replay estimates. Lower mean absolute error (MAE) is better. Coverage measures the share inside the central 60% interval.
+
+| Position | Games | V2 MAE | Sleeper MAE | Coverage |
+|---|---:|---:|---:|---:|
+| QB | 445 | 6.105 | 6.102 | 59.1% |
+| K | 444 | 4.093 | 4.047 | 59.7% |
+| DEF | 448 | 4.146 | 4.181 | 64.1% |
+
+The 95% paired weekly bootstrap intervals for the MAE difference include zero at QB and DEF. Sleeper had lower kicker error. All three V2 models remain experimental. The report also compares the subset shared with Current and Game Events.
+
+### Offline RB workload experiment
+
+Install `requirements-rb-lab.txt` in the research environment and run `python rb_workload_lab.py` after the V2 replay. The script reads weekly rosters and Sleeper stats and projections. It writes rb-workload CSVs under SIM_DATA for the same matched RBs as the V2 league comparison. Labels for snaps and carries are excluded from predictors. Historical usage resets each season. Four-week forward blocks seed the first training year after four weeks of history. Later years use prior seasons for model fitting. The two-stage model adds predicted snaps, snap change and carries to the RB CatBoost inputs. Role changes are defined as an absolute difference of at least four between projected carries and the prior five-game average. The experiment has no verified archive of pregame starter announcements and does not affect the app.
+
+## Experimental V3 workload ensemble
+
+V3 supplies workload features behind the scenes. Expand a player for estimated snaps, carries and targets where available. The scenario simulator still drives the Start or sit table. An amber badge means the highest and lowest available projections differ by at least five PPR. The comparison includes Sleeper, Adjusted Sleeper, Current, Independent, Optimized, Typical, V2 and V3 where available. Changing simulation inputs can change the spread. This is a review prompt, not a recommendation to start the higher estimate.
+
+For paired prospective results, choose V3 on the private Accuracy tab. Weekly pregame captures store ranges, workload estimates and flags. The tracker locks games at kickoff, scores final appearances only and updates for stat corrections. The forecast log remains private. Missing final snap counts stay unavailable. In-flight and earlier games receive no backfilled V3 score.
+
+### Reproduce the analysis
+
+Use a dedicated Python 3.12 research environment with requirements-v3.txt and an OpenMP runtime. Point SIM_DATA at the existing replay assets, including V2 exports, earlier model replays, weekly rosters, projections and stats, schedules, player ID links, play-by-play, player-game history, injury reports and any licensed market inputs. Run these in order.
+
+1. `python v3_frame.py` writes the full projected slate and a separate outcome table.
+2. `python train_v3.py` computes prior usage and situation features, trains each position and exports v3-fit.json, v3-selection.json and v3-holdout.csv. Tree predictions must match native inference before export. No serialized Python objects are loaded in production.
+3. `python validate_v3.py` writes v3-matched.csv and v3-report.json, including paired mean absolute errors, weekly bootstrap intervals, roster metrics, start/sit counts, alert subsets and workload errors.
+4. Run `python -m unittest`. Stage and deploy only with all model artifacts present. Cloud Run refreshes weekly inputs and verifies coverage. The position ensembles, trees and simulation residuals are fixed through the season. Run the research pipeline again for a new season.
+
+### Assumptions and limitations
+
+- The training pool contains projected active players with at least four PPR and team defenses with valid points-allowed projections above the scoring floor. Workload histories use only earlier games, including low-projection teammates. Injury tags without a usable pregame time are excluded from same-week historical features. The live slate removes confirmed unavailable teammates. Prior starts and current depth order are distinct signals. There is no complete, timestamped pregame starter-announcement archive.
+- Features include prior 1/3/5 appearances, offensive snaps, start frequency, time since playing, red-zone and inside-five work, touch rates, vacated opportunities, coach rotation, team and opponent performance, betting lines and available player props. Third downs, two-minute situations and trailing scripts measure opportunities. Historical target share per dropback approximates receiving involvement. It cannot establish true route participation. Some archive snapshots lack exact forecast times. Live outdoor weather adjustments and late injury updates are not validated by this replay. Historical weather uses earlier venue conditions.
+- Ridge regressions jointly estimate workload, a clipped linear probability for at least one rushing or receiving TD, and efficiency with low-volume yardage estimates shrunk toward historical rates. QB passing touchdowns are excluded from that TD probability. Preseason fits use earlier seasons. The first training season uses expanding four-week blocks after four initial weeks. The PPR layer learns residuals from Sleeper using these forward estimates. RB, WR, TE and QB stacks retain a 10% workload regression contribution.
+- Each position tested 19 base candidates and 1,504 total weight combinations including regularized stacks, tree ensembles, quantile regression, Bayesian ridge, position and volume corrections and raw Sleeper. Selection used 2025 mean absolute error, with 2024 training. Refit used 2024 and 2025. The 2026 season evaluated the selected weights. Previous model research used this season, so prospective evaluation is important.
+- Each forecast uses 100,000 seeded draws from 2025 full-game errors for that position and projected score tier, recentered on the learned median. They estimate the 20th and 80th percentiles. These are approximate intervals. The simulator samples score residuals and does not replay every individual snap. The probability model and score estimates assume participation.
+
+### Player projections
+
+The board shows Sleeper, the V5 full-PPR median and its 20th–80th percentile range, and the experimental V4 probability of outscoring a named alternative. A starter faces the highest-ranked eligible rostered backup. A bench player faces the lowest-ranked starter they can replace. Tap the probability to open that comparison without changing the lineup. Opponents, locked games and unsupported positions have no V4 pick. Manual scenario settings suspend these comparisons.
+
+After kickoff, the private board compares saved V5 forecasts when available, falling back to saved V2 forecasts, with actual PPR. Expand the row for other saved forecasts. Earlier models remain accessible through Accuracy, historical research and advanced simulation settings.
+
+### V4 start/sit experiment
+
+Use **Lineup & injuries → Head to head** with default settings and two eligible pregame RB, WR or TE alternatives. The first V4 percentage estimates which active player will score more full-PPR points, excluding ties. It uses a logistic pair model anchored to V2 with workload, scoring disagreement and teammate features. Its internal ranking is never presented as fantasy points.
+
+Team win chances answer a separate question. Only the selected slot changes. Each candidate gets a V2-centered distribution based on historical errors at that position and projection tier. For RBs the simulator first draws one of five shares of team RB carries. Open an RB row for the five probabilities conditional on playing. Individual shares are marginal probabilities and do not enforce a joint allocation across teammates. The draws retain the selected simulator's ordering, availability and workload scaling. All other starters and the opponent use that simulator. Small differences can be noise.
+
+Private Accuracy counts comparable pregame starter/bench decisions. Both players must have forecasts in the same capture. The pair locks at the earlier kickoff. Only non-tied final scores with confirmed appearances count. Later projections for the second player cannot revise the locked comparison. Changes to a submitted lineup after the first kickoff can make the saved scenario hypothetical. This review tracks the direct picks against V2. It does not score matchup counterfactuals.
+
+After the V3 replay, run `python hybrid_lab.py` then `python validate_v4.py` in the research environment. The latter trains the pair model on earlier seasons, exports v4-fit.json and writes v4-report.json under SIM_DATA. Cloud inference uses frozen weights, refreshed weekly inputs and the scheduled pregame tracker. Refit before rolling the season forward.
+
+
+### Reproduce V5
+
+With the V3 research requirements and private artifacts, complete the V4 and hybrid studies in order. Run `python hybrid_final.py`, `python hybrid_review.py`, `python validate_v5.py` and `python export_v5.py`. This writes the private v5-report.json comparison and v5-fit.json residual pools. The deployment bundle requires the V2, V3, V4 and V5 artifacts. Use `python -m unittest test_v5` for the isolated V5 tests.
+
+V5 uses a position-specific combination of V2, V3 and Sleeper. The sport-specific component weights, discounts, script terms and caps are fixed in v5.py. They are informed by exploratory results. The model uses V3 opportunity shares on third downs, in two-minute situations and near the goal line. These are play-by-play proxies for personnel usage. Pregame team projections and absences affect opportunity estimates. An announced starting assignment alone carries no guarantee of workload.
+
+A dated market snapshot supplies comparable passing, rushing and receiving yards and catches. Free source coverage varies. The cloud refresh checks the latest commit to the public prop feed described in PROPS.md, matching names uniquely within scheduled matchups. Quote changes require distinct timestamps. Commit time approximates availability. If an update fails, existing dated observations remain available. Missing markets contribute zero adjustment. A detected RB split change suppresses the direct market correction. Historical raw data and private model weights are excluded from Git.
+
+Conditional ranges resample prior-season V2 errors by position and scoring tier, recenter at V5 and widen for sparse or changing workloads. Each simulated quarter changes the lead and therefore later pass/run opportunities. The score paths approximate game scripts. The median is computed directly. The simulated 20th and 80th percentiles use 100,000 seeded draws. Weekly cloud refresh updates the inputs. The positional formula and prior-season pools remain fixed until a new research release.

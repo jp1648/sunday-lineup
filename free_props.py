@@ -359,3 +359,62 @@ if __name__ == "__main__":
     temp = D / "market-props-expanded.tmp"
     data.to_csv(temp, index=False)
     temp.replace(D / "market-props-expanded.csv")
+
+
+def refresh_week(directory, year, week):
+    """Refresh the private cloud snapshot only. Commit time is a proxy for quote time."""
+    from io import BytesIO
+    import re
+
+    now = pd.Timestamp.now(tz="UTC")
+    games = schedule()
+    games = games[(games.season == year) & (games.week == week) & (games.kick > now)]
+    if games.empty or games.kick.min() - now > pd.Timedelta(days=4):
+        return 0
+    resp = requests.get(
+        f"https://api.github.com/repos/{REPO}/commits",
+        params={"path": PATH, "per_page": 1},
+        timeout=4,
+    )
+    resp.raise_for_status()
+    commit = resp.json()[0]
+    sha = commit["sha"]
+    stamp = pd.Timestamp(commit["commit"]["committer"]["date"])
+    if (
+        not re.fullmatch("[a-f0-9]{40}", sha)
+        or not now - pd.Timedelta(days=4) <= stamp <= now
+    ):
+        return 0
+    path = D / "market-props-expanded.csv"
+    old = (
+        pd.read_csv(path, dtype={"id": str})
+        if path.exists()
+        else pd.DataFrame(columns=COLS)
+    )
+    if old.revision.eq(sha).any():
+        return 0
+    response = requests.get(
+        f"https://raw.githubusercontent.com/{REPO}/{sha}/{PATH}", timeout=5
+    )
+    response.raise_for_status()
+    raw = pd.read_csv(BytesIO(response.content))
+    roster = pd.DataFrame(
+        [
+            (i, {"LAR": "LA", "WSH": "WAS", "JAC": "JAX"}.get(d[1], d[1]), d[3])
+            for i, d in directory.items()
+            if d[0] in {"QB", "RB", "TE", "WR"}
+        ],
+        columns=["id", "team", "name"],
+    )
+    roster["name"] = names(roster.name)
+    players = roster.merge(games[["season", "week", "team", "opp", "kick"]], on="team")
+    q = raw.assign(captured_at=stamp, revision=sha).merge(
+        games[["kick"]].drop_duplicates(), how="cross"
+    )
+    new = normalize(q, players, now)
+    if new.empty:
+        return 0
+    tmp = path.with_suffix(".pending")
+    pd.concat([old, new], ignore_index=True).to_csv(tmp, index=False)
+    tmp.replace(path)
+    return len(new)
